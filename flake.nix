@@ -12,23 +12,13 @@
       pkgsFor = system: import nixpkgs { inherit system; overlays = [ self.overlays.default ]; };
     in
     {
-      overlays.default = final: prev: {
-        # Keep default libfdb to 7.1 to avoid breaking current user
-        libfdb = final.callPackage ./pkgs/libfdb/libfdb_71.nix { };
-        libfdb71 = final.callPackage ./pkgs/libfdb/libfdb_71.nix { };
-        libfdb72 = final.callPackage ./pkgs/libfdb/libfdb_72.nix { };
-        libfdb73 = final.callPackage ./pkgs/libfdb/libfdb_73.nix { };
-        libfdb74 = final.callPackage ./pkgs/libfdb/libfdb_74.nix { };
-
-        # Add fdbserver
-        fdbserver71 = final.callPackage ./pkgs/fdbserver/fdbserver_71.nix { };
-        fdbserver73 = final.callPackage ./pkgs/fdbserver/fdbserver_73.nix { };
-        fdbserver74 = final.callPackage ./pkgs/fdbserver/fdbserver_74.nix { };
-
-        fdbcli71 = final.callPackage ./pkgs/fdbcli/fdbcli_71.nix { };
-        fdbcli73 = final.callPackage ./pkgs/fdbcli/fdbcli_73.nix { };
-        fdbcli74 = final.callPackage ./pkgs/fdbcli/fdbcli_74.nix { };
-      };
+      # libfdbXY, fdbserverXY and fdbcliXY are generated from pkgs/sources
+      # (see pkgs/default.nix).
+      overlays.default = final: prev:
+        import ./pkgs { inherit (prev) lib; inherit (final) callPackage; } // {
+          # Keep default libfdb to 7.1 to avoid breaking current user
+          libfdb = final.libfdb71;
+        };
 
       # Add checks
       checks = forAllSystems (system:
