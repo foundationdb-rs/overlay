@@ -58,7 +58,13 @@
             mkdir -p data logs
             port=$((20000 + RANDOM % 20000))
             echo "test:test@127.0.0.1:$port" > fdb.cluster
-            ${fdbserver}/bin/fdbserver -p 127.0.0.1:$port -C fdb.cluster -d data -L logs &
+            # --machine-id: without it fdbserver reads its machine id from a
+            # host-global shared memory segment. macOS builds are not isolated
+            # from each other, so two series checked at once would share that
+            # segment, and 8.0 then exits with "Could not locate shared
+            # memory - 'machineId'".
+            ${fdbserver}/bin/fdbserver -p 127.0.0.1:$port -C fdb.cluster -d data -L logs \
+              --machine-id "$(printf '%016x' $port)" &
             server=$!
             trap 'kill $server' EXIT
             fdbcli() { ${fdbcli}/bin/fdbcli -C fdb.cluster --timeout 30 --exec "$1"; }
@@ -81,6 +87,9 @@
           fdbserver-help-74 = pkgs.runCommand "fdbserver-help-check-74" { } ''
             ${pkgs.fdbserver74}/bin/fdbserver --help > $out
           '';
+          fdbserver-help-80 = pkgs.runCommand "fdbserver-help-check-80" { } ''
+            ${pkgs.fdbserver80}/bin/fdbserver --help > $out
+          '';
 
           fdbcli-help-73 = pkgs.runCommand "fdbcli-help-check-73" { } ''
             ${pkgs.fdbcli73}/bin/fdbcli --help > $out
@@ -88,14 +97,20 @@
           fdbcli-help-74 = pkgs.runCommand "fdbcli-help-check-74" { } ''
             ${pkgs.fdbcli74}/bin/fdbcli --help > $out
           '';
+          fdbcli-help-80 = pkgs.runCommand "fdbcli-help-check-80" { } ''
+            ${pkgs.fdbcli80}/bin/fdbcli --help > $out
+          '';
 
           check-simple-73 = checkLib pkgs.libfdb73 "check-simple-73";
           check-simple-74 = checkLib pkgs.libfdb74 "check-simple-74";
+          check-simple-80 = checkLib pkgs.libfdb80 "check-simple-80";
 
           check-link-73 = checkLink pkgs.libfdb73 "check-link-73";
           check-link-74 = checkLink pkgs.libfdb74 "check-link-74";
+          check-link-80 = checkLink pkgs.libfdb80 "check-link-80";
 
           check-cluster-74 = checkCluster pkgs.fdbserver74 pkgs.fdbcli74 "check-cluster-74";
+          check-cluster-80 = checkCluster pkgs.fdbserver80 pkgs.fdbcli80 "check-cluster-80";
         }
         # 7.1 and 7.2 are only packaged for x86_64-linux, and the NixOS VM
         # tests need a Linux host with KVM.
@@ -114,6 +129,10 @@
 
           # VM Tests
           standalone-vm-test = pkgs.callPackage ./tests/standalone.nix { };
+          standalone-vm-test-80 = pkgs.callPackage ./tests/standalone.nix {
+            fdbserver = pkgs.fdbserver80;
+            fdbcli = pkgs.fdbcli80;
+          };
           cluster-vm-test = pkgs.callPackage ./tests/cluster.nix { };
         }
       );

@@ -1,10 +1,11 @@
-{ pkgs, ... }:
+# Defaults to 7.4; flake.nix also runs it against 8.0.
+{ pkgs, fdbserver ? pkgs.fdbserver74, fdbcli ? pkgs.fdbcli74, ... }:
 
 pkgs.testers.nixosTest {
-  name = "simple-fdbserver-test";
+  name = "simple-fdbserver-test-${fdbserver.version}";
   nodes.machine = { ... }:
     {
-      environment.systemPackages = [ pkgs.fdbserver74 pkgs.fdbcli74 ];
+      environment.systemPackages = [ fdbserver fdbcli ];
 
       # Create fdb user and group
       users.users.fdb = {
