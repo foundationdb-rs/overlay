@@ -95,10 +95,21 @@ version, plus the hashes of its release assets per system. The overlay attribute
 
 ## Testing
 
-To check that the overlay is working correctly, you can run the following command (the NixOS
-VM tests only run on x86_64-linux; every platform links a C program against `libfdb_c` and
-starts single-process 7.4 and 8.0 clusters):
+To check that the overlay is working correctly, you can run the following command:
 
 ```bash
 nix flake check .
 ```
+
+The checks are generated for every series packaged for the current system:
+
+- `check-simple-XY` checks the layout of `libfdbXY`, then links a program against the library
+  and runs it.
+- `check-link-XY` compiles against the shipped C headers (7.3 and later).
+- `check-cluster-XY` starts a single-process cluster with `fdbserverXY`, writes a key with
+  `fdbcliXY`, and reads it back from a C client linked against `libfdbXY`
+  ([`tests/client.c`](./tests/client.c)). It runs in the build sandbox, so it also runs on macOS.
+- `cluster-vm-test-XY` (x86_64-linux only, needs KVM) boots two NixOS VMs forming one cluster.
+
+A client only talks to a server of its own series; reaching another series needs the
+multi-version client, which the overlay does not package yet.
