@@ -6,11 +6,20 @@
 # The Mach-O files are copied untouched so their code signature stays valid.
 #
 # `release` is the resolved version and hash override (see ./release.nix).
-{ lib, stdenvNoCC, fetchurl, xar, cpio, sources, release }:
+{
+  lib,
+  stdenvNoCC,
+  fetchurl,
+  xar,
+  cpio,
+  sources,
+  release,
+}:
 
 let
-  src = sources.darwin.${stdenvNoCC.hostPlatform.system}
-    or (throw "FoundationDB ${release.version}: no macOS installer for ${stdenvNoCC.hostPlatform.system}");
+  src =
+    sources.darwin.${stdenvNoCC.hostPlatform.system}
+      or (throw "FoundationDB ${release.version}: no macOS installer for ${stdenvNoCC.hostPlatform.system}");
 in
 stdenvNoCC.mkDerivation {
   pname = "foundationdb-macos-pkg";
@@ -22,7 +31,10 @@ stdenvNoCC.mkDerivation {
   };
 
   strictDeps = true;
-  nativeBuildInputs = [ xar cpio ];
+  nativeBuildInputs = [
+    xar
+    cpio
+  ];
 
   unpackPhase = ''
     runHook preUnpack
@@ -42,8 +54,13 @@ stdenvNoCC.mkDerivation {
 
   dontFixup = true;
 
-  meta = import ./meta.nix { inherit lib sources; inherit (release) version; } // {
-    description = "Unpacked FoundationDB macOS installer";
-    platforms = builtins.attrNames sources.darwin;
-  };
+  meta =
+    import ./meta.nix {
+      inherit lib sources;
+      inherit (release) version;
+    }
+    // {
+      description = "Unpacked FoundationDB macOS installer";
+      platforms = builtins.attrNames sources.darwin;
+    };
 }

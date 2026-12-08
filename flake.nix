@@ -5,23 +5,39 @@
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
   };
 
-  outputs = { self, nixpkgs }:
+  outputs =
+    { self, nixpkgs }:
     let
-      supportedSystems = [ "x86_64-linux" "aarch64-linux" "aarch64-darwin" ];
+      supportedSystems = [
+        "x86_64-linux"
+        "aarch64-linux"
+        "aarch64-darwin"
+      ];
       forAllSystems = f: nixpkgs.lib.genAttrs supportedSystems (system: f system);
-      pkgsFor = system: import nixpkgs { inherit system; overlays = [ self.overlays.default ]; };
+      pkgsFor =
+        system:
+        import nixpkgs {
+          inherit system;
+          overlays = [ self.overlays.default ];
+        };
     in
     {
       # libfdbXY, fdbserverXY and fdbcliXY are generated from pkgs/sources
       # (see pkgs/default.nix).
-      overlays.default = final: prev:
-        import ./pkgs { inherit (prev) lib; inherit (final) callPackage; } // {
+      overlays.default =
+        final: prev:
+        import ./pkgs {
+          inherit (prev) lib;
+          inherit (final) callPackage;
+        }
+        // {
           # Keep default libfdb to 7.1 to avoid breaking current user
           libfdb = final.libfdb71;
         };
 
       # Add checks
-      checks = forAllSystems (system:
+      checks = forAllSystems (
+        system:
         let
           pkgs = pkgsFor system;
           inherit (pkgs) lib;
@@ -32,13 +48,19 @@
           # series ("71", "74", ...) they belong to. Every check below is
           # generated from these lists, so a new file in pkgs/sources is
           # checked without touching this file.
-          names = builtins.attrNames (import ./pkgs { inherit lib; inherit (pkgs) callPackage; });
+          names = builtins.attrNames (
+            import ./pkgs {
+              inherit lib;
+              inherit (pkgs) callPackage;
+            }
+          );
           available = lib.filter (n: lib.meta.availableOn pkgs.stdenv.hostPlatform pkgs.${n}) names;
           seriesWith = prefix: map (lib.removePrefix prefix) (lib.filter (lib.hasPrefix prefix) available);
           libSeries = seriesWith "libfdb";
           # Series that can run a cluster here: fdbserver and fdbcli both packaged.
           clusterSeries = lib.filter (s: lib.elem "fdbcli${s}" available) (seriesWith "fdbserver");
-          perSeries = series: prefix: f:
+          perSeries =
+            series: prefix: f:
             lib.listToAttrs (map (s: lib.nameValuePair "${prefix}-${s}" (f s "${prefix}-${s}")) series);
 
           # 7.1 and 7.2 publish no C headers; their clients are compiled
@@ -54,100 +76,119 @@
           # Then load it: a program linked against the library, with the
           # package as only build input, must run and report the API version
           # of its series (no header needed, so this covers 7.1 and 7.2 too).
-          checkLib = pkg: name: pkgs.runCommandCC name { buildInputs = [ pkg ]; } ''
-            for path in "${pkg}/lib/${libName}" "${pkg}/include/${libName}"; do
-              if [ ! -f "$path" ]; then
-                echo "Error: $path not found!"
+          checkLib =
+            pkg: name:
+            pkgs.runCommandCC name { buildInputs = [ pkg ]; } ''
+              for path in "${pkg}/lib/${libName}" "${pkg}/include/${libName}"; do
+                if [ ! -f "$path" ]; then
+                  echo "Error: $path not found!"
+                  exit 1
+                fi
+              done
+              if [ "$FDB_CLIENT_LIB_PATH" != "${pkg}/lib" ]; then
+                echo "Error: FDB_CLIENT_LIB_PATH is '$FDB_CLIENT_LIB_PATH', expected ${pkg}/lib"
                 exit 1
               fi
-            done
-            if [ "$FDB_CLIENT_LIB_PATH" != "${pkg}/lib" ]; then
-              echo "Error: FDB_CLIENT_LIB_PATH is '$FDB_CLIENT_LIB_PATH', expected ${pkg}/lib"
-              exit 1
-            fi
-            cat > main.c <<'EOF'
-            #include <stdio.h>
-            int fdb_get_max_api_version(void);
-            int main(void) {
-              printf("%d\n", fdb_get_max_api_version());
-              return 0;
-            }
-            EOF
-            $CC -Wall -Werror main.c -lfdb_c -o main
-            ./main | tee $out
-            if [ "$(cat $out)" != "${apiVersion pkg}" ]; then
-              echo "Error: expected API version ${apiVersion pkg}"
-              exit 1
-            fi
-          '';
+              cat > main.c <<'EOF'
+              #include <stdio.h>
+              int fdb_get_max_api_version(void);
+              int main(void) {
+                printf("%d\n", fdb_get_max_api_version());
+                return 0;
+              }
+              EOF
+              $CC -Wall -Werror main.c -lfdb_c -o main
+              ./main | tee $out
+              if [ "$(cat $out)" != "${apiVersion pkg}" ]; then
+                echo "Error: expected API version ${apiVersion pkg}"
+                exit 1
+              fi
+            '';
 
           # Compile a C program against the shipped headers, link it against
           # libfdb_c and run it. The package is only a build input: no -I, no
           # -L, and no LD_LIBRARY_PATH/DYLD_LIBRARY_PATH at run time (patchelf
           # on Linux, install name + code signature on macOS).
-          checkLink = pkg: name: pkgs.runCommandCC name { buildInputs = [ pkg ]; } ''
-            test -f ${pkg}/include/foundationdb/fdb.options
-            cat > main.c <<'EOF'
-            #define FDB_API_VERSION ${apiVersion pkg}
-            #include <foundationdb/fdb_c.h>
-            #include <stdio.h>
-            int main(void) {
-              printf("%d\n", fdb_get_max_api_version());
-              return fdb_get_max_api_version() >= FDB_API_VERSION ? 0 : 1;
-            }
-            EOF
-            $CC -Wall -Werror main.c -lfdb_c -o main
-            ./main | tee $out
-          '';
+          checkLink =
+            pkg: name:
+            pkgs.runCommandCC name { buildInputs = [ pkg ]; } ''
+              test -f ${pkg}/include/foundationdb/fdb.options
+              cat > main.c <<'EOF'
+              #define FDB_API_VERSION ${apiVersion pkg}
+              #include <foundationdb/fdb_c.h>
+              #include <stdio.h>
+              int main(void) {
+                printf("%d\n", fdb_get_max_api_version());
+                return fdb_get_max_api_version() >= FDB_API_VERSION ? 0 : 1;
+              }
+              EOF
+              $CC -Wall -Werror main.c -lfdb_c -o main
+              ./main | tee $out
+            '';
 
           # Start a single-process cluster with fdbserver, write a key with
           # fdbcli, then run a C client linked against libfdb_c of the same
           # series: it must read that key and write another one, which fdbcli
           # reads back. Runs in the build sandbox, so it also works on macOS
           # where the NixOS VM tests below are not available.
-          checkCluster = s: name:
+          checkCluster =
+            s: name:
             let
               fdbserver = pkgs."fdbserver${s}";
               fdbcli = pkgs."fdbcli${s}";
               libfdb = pkgs."libfdb${s}";
               headers = if hasHeaders libfdb then libfdb else pkgs.libfdb73;
             in
-            pkgs.runCommandCC name { buildInputs = [ libfdb ]; __darwinAllowLocalNetworking = true; } ''
-              export HOME=$TMPDIR
-              $CC -Wall -Werror -DFDB_API_VERSION=${apiVersion libfdb} \
-                -I${headers}/include ${./tests/client.c} -lfdb_c -lpthread -o client
+            pkgs.runCommandCC name
+              {
+                buildInputs = [ libfdb ];
+                __darwinAllowLocalNetworking = true;
+              }
+              ''
+                export HOME=$TMPDIR
+                $CC -Wall -Werror -DFDB_API_VERSION=${apiVersion libfdb} \
+                  -I${headers}/include ${./tests/client.c} -lfdb_c -lpthread -o client
 
-              mkdir -p data logs
-              port=$((20000 + RANDOM % 20000))
-              echo "test:test@127.0.0.1:$port" > fdb.cluster
-              # --machine-id: without it fdbserver reads its machine id from a
-              # host-global shared memory segment. macOS builds are not isolated
-              # from each other, so two series checked at once would share that
-              # segment, and 8.0 then exits with "Could not locate shared
-              # memory - 'machineId'".
-              ${fdbserver}/bin/fdbserver -p 127.0.0.1:$port -C fdb.cluster -d data -L logs \
-                --machine-id "$(printf '%016x' $port)" &
-              server=$!
-              trap 'kill $server' EXIT
-              fdbcli() { ${fdbcli}/bin/fdbcli -C fdb.cluster --timeout 60 --exec "$1"; }
-              fdbcli 'configure new single memory'
-              fdbcli 'writemode on; set from-fdbcli hello'
-              ./client fdb.cluster
-              fdbcli 'get from-libfdb' | tee $out
-              grep -q "world" $out
-            '';
+                mkdir -p data logs
+                port=$((20000 + RANDOM % 20000))
+                echo "test:test@127.0.0.1:$port" > fdb.cluster
+                # --machine-id: without it fdbserver reads its machine id from a
+                # host-global shared memory segment. macOS builds are not isolated
+                # from each other, so two series checked at once would share that
+                # segment, and 8.0 then exits with "Could not locate shared
+                # memory - 'machineId'".
+                ${fdbserver}/bin/fdbserver -p 127.0.0.1:$port -C fdb.cluster -d data -L logs \
+                  --machine-id "$(printf '%016x' $port)" &
+                server=$!
+                trap 'kill $server' EXIT
+                fdbcli() { ${fdbcli}/bin/fdbcli -C fdb.cluster --timeout 60 --exec "$1"; }
+                fdbcli 'configure new single memory'
+                fdbcli 'writemode on; set from-fdbcli hello'
+                ./client fdb.cluster
+                fdbcli 'get from-libfdb' | tee $out
+                grep -q "world" $out
+              '';
 
           # Every package of the overlay available on this system declares
           # where it comes from, and every program can be run with
           # `lib.getExe` / `nix run`. Evaluation fails otherwise.
           checkMeta =
             let
-              checkOne = n:
-                let inherit (pkgs.${n}) meta; in
+              checkOne =
+                n:
+                let
+                  inherit (pkgs.${n}) meta;
+                in
                 assert lib.assertMsg (meta.license == lib.licenses.asl20) "${n}: meta.license";
-                assert lib.assertMsg (meta.sourceProvenance == [ lib.sourceTypes.binaryNativeCode ]) "${n}: meta.sourceProvenance";
-                assert lib.assertMsg (meta ? description && meta ? homepage) "${n}: meta.description / meta.homepage";
-                assert lib.assertMsg (lib.hasPrefix "libfdb" n || lib.getExe pkgs.${n} == "${pkgs.${n}}/bin/${meta.mainProgram}") "${n}: meta.mainProgram";
+                assert lib.assertMsg (
+                  meta.sourceProvenance == [ lib.sourceTypes.binaryNativeCode ]
+                ) "${n}: meta.sourceProvenance";
+                assert lib.assertMsg (
+                  meta ? description && meta ? homepage
+                ) "${n}: meta.description / meta.homepage";
+                assert lib.assertMsg (
+                  lib.hasPrefix "libfdb" n || lib.getExe pkgs.${n} == "${pkgs.${n}}/bin/${meta.mainProgram}"
+                ) "${n}: meta.mainProgram";
                 n;
             in
             pkgs.writeText "check-meta" (lib.concatLines (map checkOne available));
@@ -168,10 +209,12 @@
             hash = "sha256-ns0wYD6jJ+FzXXnCseVHTLcfkY1ZqvtODUnQ9VzFvMI=";
           };
           # The historical way, libfdb only: still supported.
-          libfdb7149Legacy = pkgs.libfdb71.overrideAttrs (finalAttrs: previousAttrs: {
-            version = "7.1.49";
-            sha256 = "7464326281f8d3d6bad2e4fe85f494e84cd54a842fbed237c1fcbe3f1387f9d1";
-          });
+          libfdb7149Legacy = pkgs.libfdb71.overrideAttrs (
+            finalAttrs: previousAttrs: {
+              version = "7.1.49";
+              sha256 = "7464326281f8d3d6bad2e4fe85f494e84cd54a842fbed237c1fcbe3f1387f9d1";
+            }
+          );
           # Overridden headers: 7.4.6 hashes given by hand, as a user would for
           # a release that is not packaged.
           libfdb74Headers = pkgs.libfdb74.override {
@@ -181,11 +224,12 @@
           # The overridden binary must be the requested release, and overriding
           # `version` without `hash` must fail at evaluation (not with a hash
           # mismatch after a download).
-          checkBinaryVersion = pkg: name:
+          checkBinaryVersion =
+            pkg: name:
             assert lib.assertMsg (pkg.version == "7.1.49") "${name}: version not overridden";
-            assert lib.assertMsg
-              (!(builtins.tryEval (pkgs.${pkg.pname + "71"}.override { version = "7.1.49"; }).drvPath).success)
-              "${name}: overriding version without hash must fail";
+            assert lib.assertMsg (
+              !(builtins.tryEval (pkgs.${pkg.pname + "71"}.override { version = "7.1.49"; }).drvPath).success
+            ) "${name}: overriding version without hash must fail";
             pkgs.runCommand name { } ''
               ${lib.getExe pkg} --version | tee $out
               grep -q "7\.1\.49" $out
@@ -194,9 +238,13 @@
         # One set of checks per series packaged for this system (7.1 and 7.2
         # only exist on x86_64-linux, and 7.2 has no server).
         perSeries libSeries "check-simple" (s: checkLib pkgs."libfdb${s}")
-        // perSeries (lib.filter (s: hasHeaders pkgs."libfdb${s}") libSeries) "check-link" (s: checkLink pkgs."libfdb${s}")
+        // perSeries (lib.filter (s: hasHeaders pkgs."libfdb${s}") libSeries) "check-link" (
+          s: checkLink pkgs."libfdb${s}"
+        )
         // perSeries clusterSeries "check-cluster" checkCluster
-        // { check-meta = checkMeta; }
+        // {
+          check-meta = checkMeta;
+        }
         // lib.optionalAttrs isX86Linux (
           {
             check-simple = checkLib pkgs.libfdb "check-simple"; # Checks default (libfdb71)
@@ -208,10 +256,13 @@
           }
           # NixOS VM tests (they need a Linux host with KVM): a two-node
           # cluster for every series.
-          // perSeries clusterSeries "cluster-vm-test" (s: _: pkgs.callPackage ./tests/cluster.nix {
-            fdbserver = pkgs."fdbserver${s}";
-            fdbcli = pkgs."fdbcli${s}";
-          })
+          // perSeries clusterSeries "cluster-vm-test" (
+            s: _:
+            pkgs.callPackage ./tests/cluster.nix {
+              fdbserver = pkgs."fdbserver${s}";
+              fdbcli = pkgs."fdbcli${s}";
+            }
+          )
         )
       );
     };
