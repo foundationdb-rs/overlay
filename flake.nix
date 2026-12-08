@@ -50,7 +50,8 @@
           inherit (final) callPackage;
         }
         // {
-          # Keep default libfdb to 7.1 to avoid breaking current user
+          # Frozen legacy alias: it never moves to another series, and can only
+          # be removed in a major release (README, "Releases and support policy").
           libfdb = final.libfdb71;
         };
 
