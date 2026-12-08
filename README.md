@@ -46,7 +46,9 @@ only one nixpkgs is downloaded and evaluated:
 `nix develop` then opens a shell with the client library, the server and the CLI of 7.4.
 Attribute names always carry the series (`libfdb74`, not `libfdb`): see
 [Packages](#packages) for the full list, and [Supported platforms](#supported-platforms) for
-the values `system` can take.
+the values `system` can take. To stay clear of breaking changes, follow a major
+instead of `main` with `github:foundationdb-rs/overlay/v1`, see
+[Releases and support policy](#releases-and-support-policy).
 
 To try the packages without writing a flake:
 
@@ -94,8 +96,8 @@ program of the series plus the client library in one package, see
 [The combined package](#the-combined-package-and-nixos).
 
 7.2 is the client library only. There is no unsuffixed `fdbserver` or `fdbcli`. The only
-unsuffixed attribute is `libfdb`, a legacy alias of `libfdb71` kept so that existing users do
-not break: prefer the suffixed names, and pick the same series for the three components (a
+unsuffixed attribute is `libfdb`, a [frozen legacy alias](#the-unsuffixed-libfdb) of `libfdb71`:
+prefer the suffixed names, and pick the same series for the three components (a
 client only talks to a server of its own series). Another release of a series is an
 [`override`](#using-another-release-of-a-series) away.
 
@@ -206,6 +208,63 @@ pkgs.libfdb74.override {
 
 The older `libfdb71.overrideAttrs { version = ...; sha256 = ...; }` form still works for
 `libfdb` on Linux, but nixpkgs warns about it; prefer `override`.
+
+## Releases and support policy
+
+`main` is always usable and is what `github:foundationdb-rs/overlay` gives you, but it is also
+where breaking changes land. Releases are tags named `vMAJOR.MINOR.PATCH`, and each major also
+has a moving `vMAJOR` tag that follows its latest release:
+
+```nix
+fdb-overlay.url = "github:foundationdb-rs/overlay/v1";      # latest 1.x, recommended
+fdb-overlay.url = "github:foundationdb-rs/overlay/v1.0.0";  # one exact release
+```
+
+Your `flake.lock` pins the commit either way. With `v1`, `nix flake update` (or Dependabot)
+brings the new FoundationDB patch releases and never crosses a breaking change.
+
+| Bump | What changes |
+|------|--------------|
+| Major | Anything that can break a working setup: an attribute or a series removed or renamed, a path inside a package moved or removed (see [`libfdb` layout](#libfdb-layout)), a platform dropped for a series, an `override` argument removed, the meaning of an unsuffixed attribute changed. |
+| Minor | Additions: a new series, package, platform or `override` argument. |
+| Patch | The packaged release of a series moved to a newer upstream patch release, fixes, documentation. |
+
+The packaged release of a series only moves forward, to the latest patch release upstream
+publishes. It is not a breaking change: when you need one exact FoundationDB release, pin a
+tag of the overlay or use an [`override`](#using-another-release-of-a-series).
+
+### Which series are packaged
+
+- A series is packaged from its first stable upstream release, and kept at least as long as
+  upstream still publishes patch releases for it or
+  [foundationdb-rs](https://github.com/foundationdb-rs/foundationdb-rs) still has a feature
+  for it (`fdb-7_4`, ...).
+- A series that meets neither condition can be dropped. That only happens in a major release,
+  after the series was listed as deprecated below for at least one release. Its last
+  packaged state stays available from the older tags.
+- Platforms follow upstream: a series is packaged on a platform when upstream publishes
+  binaries for it, among x86_64-linux, aarch64-linux and aarch64-darwin.
+- CI runs against the `nixos-unstable` revision of `flake.lock`, updated weekly. Other nixpkgs
+  revisions (through `follows`) are expected to work, without guarantee.
+
+Deprecated, to be removed in v2:
+
+- `libfdb72`: 7.2 was never a production series upstream, has no server packages here and no
+  foundationdb-rs feature.
+
+### The unsuffixed `libfdb`
+
+`libfdb` is `libfdb71`, for the users who had it before the attributes carried their series.
+It is frozen: it will never point at another series, because silently changing the client
+library of an existing setup is the one thing an alias must not do. It stays for all of v1 and
+may be removed in a later major. No other unsuffixed attribute will be added: name the series
+you want.
+
+### Cutting a release
+
+Push a `vMAJOR.MINOR.PATCH` tag on a commit of `main` whose CI is green. The
+[`Release`](./.github/workflows/release.yml) workflow then creates the GitHub release with
+generated notes and moves the `vMAJOR` tag to it.
 
 ## Adding or bumping a version
 
