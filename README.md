@@ -1,7 +1,8 @@
 # FoundationDB Nix Overlay [![CI](https://github.com/foundationdb-rs/overlay/actions/workflows/ci.yml/badge.svg)](https://github.com/foundationdb-rs/overlay/actions/workflows/ci.yml)
 
-A Nix overlay and flake packaging the official FoundationDB binaries (client library, server
-and CLI, 7.1 to 8.0) for x86_64-linux, aarch64-linux and aarch64-darwin.
+A Nix overlay and flake packaging the official FoundationDB binaries (client library, server,
+CLI, `fdbmonitor` and the backup tools, 7.1 to 8.0) for x86_64-linux, aarch64-linux and
+aarch64-darwin.
 
 ## Quick start
 
@@ -79,13 +80,18 @@ the checkout instead of the published one.
 The overlay (`overlays.default`) adds one attribute per FoundationDB series and per component.
 `XY` is the series without the dot: `74` for 7.4, `80` for 8.0.
 
-| Series | Packaged release | Client library | Server        | CLI        |
-|--------|------------------|----------------|---------------|------------|
-| 7.1    | 7.1.67           | `libfdb71`     | `fdbserver71` | `fdbcli71` |
-| 7.2    | 7.2.9            | `libfdb72`     |               |            |
-| 7.3    | 7.3.81           | `libfdb73`     | `fdbserver73` | `fdbcli73` |
-| 7.4    | 7.4.11           | `libfdb74`     | `fdbserver74` | `fdbcli74` |
-| 8.0    | 8.0.1            | `libfdb80`     | `fdbserver80` | `fdbcli80` |
+| Series | Packaged release | Client library | Server        | CLI        | Monitor        | Backup tools  | Everything       |
+|--------|------------------|----------------|---------------|------------|----------------|---------------|------------------|
+| 7.1    | 7.1.67           | `libfdb71`     | `fdbserver71` | `fdbcli71` | `fdbmonitor71` | `fdbbackup71` | `foundationdb71` |
+| 7.2    | 7.2.9            | `libfdb72`     |               |            |                |               |                  |
+| 7.3    | 7.3.81           | `libfdb73`     | `fdbserver73` | `fdbcli73` | `fdbmonitor73` | `fdbbackup73` | `foundationdb73` |
+| 7.4    | 7.4.11           | `libfdb74`     | `fdbserver74` | `fdbcli74` | `fdbmonitor74` | `fdbbackup74` | `foundationdb74` |
+| 8.0    | 8.0.1            | `libfdb80`     | `fdbserver80` | `fdbcli80` | `fdbmonitor80` | `fdbbackup80` | `foundationdb80` |
+
+`fdbbackupXY` ships `fdbbackup` and the other names of that program: `fdbrestore`, `fdbdr`,
+`backup_agent` and `dr_agent` (also `$out/libexec/backup_agent`). `foundationdbXY` is every
+program of the series plus the client library in one package, see
+[The combined package](#the-combined-package-and-nixos).
 
 7.2 is the client library only. There is no unsuffixed `fdbserver` or `fdbcli`. The only
 unsuffixed attribute is `libfdb`, a legacy alias of `libfdb71` kept so that existing users do
@@ -110,7 +116,7 @@ error.
 
 On Linux, packages wrap the standalone binaries from the GitHub release. On macOS they are
 extracted from Apple's official installer (`FoundationDB-<version>_arm64.pkg`), so `fdbserver`
-runs natively, no container needed. `fdbserver` and `fdbcli` are copied untouched (Apple's code
+runs natively, no container needed. The programs are copied untouched (Apple's code
 signature stays valid). `libfdb_c.dylib` gets its install name rewritten to its store path, so
 binaries linked against it run without `DYLD_LIBRARY_PATH`.
 
@@ -130,6 +136,31 @@ setup hook exports `FDB_CLIENT_LIB_PATH=$out/lib`, which
 
 Existing setups that point at `${libfdb74}/include` keep working through the symlink.
 
+## The combined package and NixOS
+
+`foundationdbXY` has the layout of the `foundationdb` package of nixpkgs: the programs in
+`$out/bin` (`fdbserver`, `fdbcli`, `fdbmonitor`, `fdbbackup`, `fdbrestore`, `fdbdr`,
+`backup_agent`, `dr_agent`), `$out/libexec/backup_agent`, the client library in the `lib`
+output and the C headers in the `dev` output. It only links to the per-component packages. The
+NixOS module of nixpkgs accepts it as is:
+
+```nix
+{
+  nixpkgs.overlays = [ fdb-overlay.overlays.default ];
+
+  services.foundationdb = {
+    enable = true;
+    package = pkgs.foundationdb74;
+  };
+}
+```
+
+nixpkgs builds its own `foundationdb` from source, for one series (7.3 at the time of
+writing). Use this overlay when you need another series (7.1, 7.4, 8.0), an exact patch
+release, the binaries Apple publishes rather than a rebuild, or macOS; use nixpkgs when you
+want a from-source build. With the module, changing `package` to another series is a
+FoundationDB upgrade: follow upstream's upgrade procedure, the module does not do it for you.
+
 ## Using another release of a series
 
 Every package takes `version` and `hash` arguments, so a release that is not the packaged one
@@ -147,8 +178,11 @@ and per platform:
 
 | Platform | Asset |
 |----------|-------|
-| Linux | `libfdb_c.<arch>.so`, `fdbserver.<arch>`, `fdbcli.<arch>` (`<arch>` is `x86_64` or `aarch64`) |
-| macOS | `FoundationDB-<version>_arm64.pkg`, the same hash for the three packages |
+| Linux | `libfdb_c.<arch>.so`, `fdbserver.<arch>`, `fdbcli.<arch>`, `fdbmonitor.<arch>`, `fdbbackup.<arch>` (`<arch>` is `x86_64` or `aarch64`) |
+| macOS | `FoundationDB-<version>_arm64.pkg`, the same hash for every package |
+
+`foundationdbXY` has no `version` argument: override its components instead, for instance
+`pkgs.foundationdb74.override { fdbserver = pkgs.fdbserver74.override { ... }; }`.
 
 Upstream publishes a `<asset>.sha256` file (hex) next to each Linux asset;
 `nix hash convert --hash-algo sha256 --to sri <hex>` turns it into an SRI hash, and
@@ -177,7 +211,7 @@ The older `libfdb71.overrideAttrs { version = ...; sha256 = ...; }` form still w
 
 Each series is one table in [`pkgs/sources`](./pkgs/sources) (`fdb_74.nix` for 7.4): the
 version, plus the hashes of its release assets per system. The overlay attributes
-(`libfdb74`, `fdbserver74`, `fdbcli74`) are generated from these files by
+(`libfdb74`, `fdbserver74`, `fdbcli74`, `fdbmonitor74`, `fdbbackup74`, `foundationdb74`) are generated from these files by
 [`pkgs/default.nix`](./pkgs/default.nix), so a bump or a new series only touches `pkgs/sources`.
 
 A patch bump is scripted:
@@ -210,6 +244,9 @@ The checks are generated for every series packaged for the current system:
 - `check-cluster-XY` starts a single-process cluster with `fdbserverXY`, writes a key with
   `fdbcliXY`, and reads it back from a C client linked against `libfdbXY`
   ([`tests/client.c`](./tests/client.c)). It runs in the build sandbox, so it also runs on macOS.
+- `check-monitor-XY` runs `foundationdbXY` the way the NixOS module does: `fdbmonitor`
+  supervises one `fdbserver` and one `backup_agent`, then a key is backed up with `fdbbackup`,
+  cleared and restored with `fdbrestore`. It also runs on macOS.
 - `check-example-rust` builds the shell of the Rust example, links a Rust program against
   `libfdb_c` in it and runs it; `check-example-override` (x86_64-linux only) builds the shell of
   the override example.
@@ -217,6 +254,8 @@ The checks are generated for every series packaged for the current system:
   and `check-devshell` builds the default shell.
 - `check-format` checks that every Nix file is formatted; `nix fmt` formats them.
 - `cluster-vm-test-XY` (x86_64-linux only, needs KVM) boots two NixOS VMs forming one cluster.
+- `module-vm-test-XY` (x86_64-linux only, needs KVM) boots a NixOS VM with
+  `services.foundationdb.package = foundationdbXY`.
 
 CI runs these checks on the three supported systems for every pull request and push to `main`,
 and once a week, so that a release asset removed upstream is noticed without waiting for a

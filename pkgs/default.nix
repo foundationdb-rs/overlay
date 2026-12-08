@@ -4,6 +4,11 @@
 #   libfdbXY     always
 #   fdbserverXY  when the series ships fdbserver
 #   fdbcliXY     when the series ships fdbcli
+#   fdbmonitorXY when the series ships fdbmonitor
+#   fdbbackupXY  when the series ships fdbbackup (and its other roles:
+#                fdbrestore, fdbdr, backup_agent, dr_agent)
+#   foundationdbXY  all of the above in one package, when the series ships
+#                   them all (see ./common/foundationdb.nix)
 #
 # Adding a series (or bumping one) only means touching a file in ./sources.
 #
@@ -23,7 +28,7 @@ let
   series = lib.filter (s: s != null) (map seriesOf (builtins.attrNames (builtins.readDir ./sources)));
 
   # A series ships a binary when a Linux system has a hash for it, or when it
-  # has a macOS installer (which always bundles fdbserver and fdbcli).
+  # has a macOS installer (which always bundles every program).
   ships =
     sources: binary:
     sources.darwin != { } || lib.any (s: s ? ${binary}) (builtins.attrValues sources.linux);
@@ -40,11 +45,21 @@ let
             binary = name;
           };
         };
+      binaries = binary "fdbserver" // binary "fdbcli" // binary "fdbmonitor" // binary "fdbbackup";
+      libfdb = callPackage ./common/libfdb.nix { inherit sources; };
     in
     {
-      "libfdb${s}" = callPackage ./common/libfdb.nix { inherit sources; };
+      "libfdb${s}" = libfdb;
     }
-    // binary "fdbserver"
-    // binary "fdbcli";
+    // binaries
+    // lib.optionalAttrs (builtins.length (builtins.attrNames binaries) == 4) {
+      "foundationdb${s}" = callPackage ./common/foundationdb.nix {
+        inherit sources libfdb;
+        fdbserver = binaries."fdbserver${s}";
+        fdbcli = binaries."fdbcli${s}";
+        fdbmonitor = binaries."fdbmonitor${s}";
+        fdbbackup = binaries."fdbbackup${s}";
+      };
+    };
 in
 lib.foldl' (acc: s: acc // packagesFor s) { } series

@@ -18,12 +18,16 @@
       libfdb = "sha256-IVn5vnAY3/xm1I6z1BBlcLE/a1mTqtatzn8Ef4BvvhM=";
       fdbserver = "sha256-y+aUi2LdmIA4quJRSSA5G+751FJN01v7g5uDdJscX+o=";
       fdbcli = "sha256-DXm/FbYJ1IhqovJTooIcoYwG7kek9lOwhkV3kZoL09A=";
+      fdbmonitor = "sha256-4QQJVED1Fg7UGF2hWLSS+8xyqIwx5qaxMCTdLxPCgPI=";
+      fdbbackup = "sha256-17ejW6n0FS/EEIfpzXzHCgdO4MOY0z8vg0x+vTWtgoQ=";
     };
     aarch64-linux = {
       arch = "aarch64";
       libfdb = "sha256-YhUneoTwm5Zo42sBGbn/v406isqIlvdnFnGuU9P7Vyw=";
       fdbserver = "sha256-b+NpfdejazPEMrURrVggxoaT7dde7XvRTM1PD/XHGNg=";
       fdbcli = "sha256-Lk0A7z8GHvMEgsQFzGugEk7nZyI7ON/klPH9kV7tYtg=";
+      fdbmonitor = "sha256-gFWeHtZrzNs8YOLB5Fec3AtKGgLW6ZYifeIIqz+67QE=";
+      fdbbackup = "sha256-0NszsXGLDHAc+7nv0M9MnhGX4g7UPe2ZIFsCs8c0idA=";
     };
   };
 
