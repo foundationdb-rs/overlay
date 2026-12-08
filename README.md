@@ -100,13 +100,15 @@ The older `libfdb71.overrideAttrs { version = ...; sha256 = ...; }` form still w
 
 ## How to Use
 
-To use this overlay, add it to your `flake.nix` inputs:
+Add the overlay to the inputs of your `flake.nix`, and make it follow your `nixpkgs` so that
+only one nixpkgs is downloaded and evaluated:
 
 ```nix
 {
   inputs = {
-    nixpkgs.url = "github:nixos/nixpkgs/nixos-unstable";
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
     fdb-overlay.url = "github:foundationdb-rs/overlay";
+    fdb-overlay.inputs.nixpkgs.follows = "nixpkgs";
   };
 
   outputs =
@@ -124,16 +126,37 @@ To use this overlay, add it to your `flake.nix` inputs:
       };
     in
     {
-      devShells."${system}".default = pkgs.mkShell {
-        packages = with pkgs; [ libfdb fdbcli ];
+      devShells.${system}.default = pkgs.mkShell {
+        packages = with pkgs; [
+          libfdb74
+          fdbserver74
+          fdbcli74
+        ];
       };
     };
 }
 ```
 
-This example creates a development shell with the `libfdb` and `fdbcli` packages.
+This creates a development shell with the client library, the server and the CLI of 7.4.
 
-For more advanced usage, such as using specific versions or overriding packages, please refer to the [examples](./examples/) directory.
+### Examples
+
+Two complete flakes live in [`examples`](./examples/), both built by CI:
+
+- [`examples/rust`](./examples/rust/flake.nix): a Rust development shell for
+  [foundationdb-rs](https://github.com/foundationdb-rs/foundationdb-rs) on the three supported
+  systems, with the toolchain, bindgen's environment, `libfdb74`, `fdbserver74` and `fdbcli74`.
+- [`examples/override`](./examples/override/flake.nix): a shell with a release the overlay does
+  not package (7.1.49), see [Using another release of a series](#using-another-release-of-a-series).
+
+Try one without copying it:
+
+```bash
+nix develop "github:foundationdb-rs/overlay?dir=examples/rust"
+```
+
+From a clone, `nix develop ./examples/rust --override-input fdb-overlay .` uses the overlay of
+the checkout instead of the published one.
 
 ## Adding or bumping a version
 
@@ -158,6 +181,9 @@ The checks are generated for every series packaged for the current system:
 - `check-cluster-XY` starts a single-process cluster with `fdbserverXY`, writes a key with
   `fdbcliXY`, and reads it back from a C client linked against `libfdbXY`
   ([`tests/client.c`](./tests/client.c)). It runs in the build sandbox, so it also runs on macOS.
+- `check-example-rust` builds the shell of the Rust example, links a Rust program against
+  `libfdb_c` in it and runs it; `check-example-override` (x86_64-linux only) builds the shell of
+  the override example.
 - `check-format` checks that every Nix file is formatted; `nix fmt` formats them.
 - `cluster-vm-test-XY` (x86_64-linux only, needs KVM) boots two NixOS VMs forming one cluster.
 

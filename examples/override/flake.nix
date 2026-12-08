@@ -1,7 +1,11 @@
 {
+  description = "A shell with a FoundationDB release that the overlay does not package";
+
   inputs = {
-    nixpkgs.url = "github:nixos/nixpkgs/nixos-unstable";
-    fdb-overlay.url = "path:./../..";
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+    fdb-overlay.url = "github:foundationdb-rs/overlay";
+    # Build the overlay with the nixpkgs of this flake instead of the one it pins.
+    fdb-overlay.inputs.nixpkgs.follows = "nixpkgs";
   };
 
   outputs =
@@ -46,6 +50,10 @@
           fdbserver7149
           fdbcli7149
         ];
+
+        # Where the dynamic loader finds libfdb_c when a built binary runs,
+        # for linkers that do not go through the wrapper of nixpkgs.
+        LD_LIBRARY_PATH = "${libfdb7149}/lib";
       };
     };
 }

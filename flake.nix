@@ -267,6 +267,42 @@
             headers = { inherit ((import ./pkgs/sources/fdb_74.nix).headers) tarball types; };
           };
 
+          # The flakes of ./examples, evaluated with this checkout as their
+          # `fdb-overlay` input and the nixpkgs of this flake: what a user gets
+          # with `inputs.nixpkgs.follows`.
+          exampleShell =
+            name:
+            ((import ./examples/${name}/flake.nix).outputs {
+              inherit nixpkgs;
+              fdb-overlay = self;
+            }).devShells.${system}.default;
+
+          # Build the Rust example the way a crate is built in its shell: a
+          # program declaring `#[link(name = "fdb_c")]`, linked through
+          # FDB_CLIENT_LIB_PATH like foundationdb-sys does, then run with the
+          # environment of the shell. Also checks the server and CLI are there.
+          checkExampleRust = (exampleShell "rust").overrideAttrs {
+            name = "check-example-rust";
+            buildPhase = ''
+              cat > main.rs <<'EOF'
+              #[link(name = "fdb_c")]
+              unsafe extern "C" {
+                  fn fdb_get_max_api_version() -> i32;
+              }
+              fn main() {
+                  println!("{}", unsafe { fdb_get_max_api_version() });
+              }
+              EOF
+              rustc main.rs -L "native=$FDB_CLIENT_LIB_PATH" -o main
+              test -n "$LIBCLANG_PATH"
+              cargo --version
+              fdbserver --version
+              fdbcli --version
+              ./main | tee $out
+              grep -qx 740 $out
+            '';
+          };
+
           # The overridden binary must be the requested release, and overriding
           # `version` without `hash` must fail at evaluation (not with a hash
           # mismatch after a download).
@@ -298,6 +334,8 @@
           '';
           # Build the default shell: `nix flake check` only evaluates it.
           check-devshell = self.devShells.${system}.default;
+          # The examples: their shells must build, and the Rust one must link.
+          check-example-rust = checkExampleRust;
         }
         // lib.optionalAttrs isX86Linux (
           {
@@ -307,6 +345,8 @@
             check-override-headers = checkLink libfdb74Headers "check-override-headers";
             check-override-fdbserver = checkBinaryVersion fdbserver7149 "check-override-fdbserver";
             check-override-fdbcli = checkBinaryVersion fdbcli7149 "check-override-fdbcli";
+            # Its hashes are the x86_64-linux ones.
+            check-example-override = exampleShell "override";
           }
           # NixOS VM tests (they need a Linux host with KVM): a two-node
           # cluster for every series.
