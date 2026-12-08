@@ -58,7 +58,13 @@
             mkdir -p data logs
             port=$((20000 + RANDOM % 20000))
             echo "test:test@127.0.0.1:$port" > fdb.cluster
-            ${fdbserver}/bin/fdbserver -p 127.0.0.1:$port -C fdb.cluster -d data -L logs &
+            # --machine-id: without it fdbserver reads its machine id from a
+            # host-global shared memory segment. macOS builds are not isolated
+            # from each other, so two series checked at once would share that
+            # segment, and 8.0 then exits with "Could not locate shared
+            # memory - 'machineId'".
+            ${fdbserver}/bin/fdbserver -p 127.0.0.1:$port -C fdb.cluster -d data -L logs \
+              --machine-id "$(printf '%016x' $port)" &
             server=$!
             trap 'kill $server' EXIT
             fdbcli() { ${fdbcli}/bin/fdbcli -C fdb.cluster --timeout 30 --exec "$1"; }
