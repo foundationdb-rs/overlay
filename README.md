@@ -1,27 +1,102 @@
 # FoundationDB Nix Overlay [![CI](https://github.com/foundationdb-rs/overlay/actions/workflows/ci.yml/badge.svg)](https://github.com/foundationdb-rs/overlay/actions/workflows/ci.yml)
 
-A Nix overlay to easily use FoundationDB binaries in your Nix projects.
+A Nix overlay and flake packaging the official FoundationDB binaries (client library, server
+and CLI, 7.1 to 8.0) for x86_64-linux, aarch64-linux and aarch64-darwin.
 
-## Packages Provided
+## Quick start
 
-This overlay provides the following packages:
+Add the overlay to the inputs of your `flake.nix`, and make it follow your `nixpkgs` so that
+only one nixpkgs is downloaded and evaluated:
 
-*   `libfdb`: The FoundationDB C client library.
-    *   Versions: 7.1, 7.2, 7.3, 7.4, 8.0
-*   `fdbserver`: The FoundationDB server.
-    *   Versions: 7.1, 7.3, 7.4, 8.0
-*   `fdbcli`: The FoundationDB command-line interface.
-    *   Versions: 7.1, 7.3, 7.4, 8.0
+```nix
+{
+  inputs = {
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+    fdb-overlay.url = "github:foundationdb-rs/overlay";
+    fdb-overlay.inputs.nixpkgs.follows = "nixpkgs";
+  };
 
-The same packages are flake outputs, named `libfdbXY`, `fdbserverXY` and `fdbcliXY` (`nix flake
-show github:foundationdb-rs/overlay` lists the ones your system has), so they can be built or
-run without writing a flake:
+  outputs =
+    {
+      nixpkgs,
+      fdb-overlay,
+      ...
+    }:
+    let
+      system = "x86_64-linux";
+
+      pkgs = import nixpkgs {
+        inherit system;
+        overlays = [ fdb-overlay.overlays.default ];
+      };
+    in
+    {
+      devShells.${system}.default = pkgs.mkShell {
+        packages = with pkgs; [
+          libfdb74
+          fdbserver74
+          fdbcli74
+        ];
+      };
+    };
+}
+```
+
+`nix develop` then opens a shell with the client library, the server and the CLI of 7.4.
+Attribute names always carry the series (`libfdb74`, not `libfdb`): see
+[Packages](#packages) for the full list, and [Supported platforms](#supported-platforms) for
+the values `system` can take.
+
+To try the packages without writing a flake:
 
 ```bash
-nix build github:foundationdb-rs/overlay#libfdb74
-nix run github:foundationdb-rs/overlay#fdbcli74 -- --version
 nix develop github:foundationdb-rs/overlay   # shell with libfdb74, fdbserver74 and fdbcli74
+nix run github:foundationdb-rs/overlay#fdbcli74 -- --version
+nix build github:foundationdb-rs/overlay#libfdb74
 ```
+
+### Examples
+
+Two complete flakes live in [`examples`](./examples/), both built by CI:
+
+- [`examples/rust`](./examples/rust/flake.nix): a Rust development shell for
+  [foundationdb-rs](https://github.com/foundationdb-rs/foundationdb-rs) on the three supported
+  systems, with the toolchain, bindgen's environment, `libfdb74`, `fdbserver74` and `fdbcli74`.
+- [`examples/override`](./examples/override/flake.nix): a shell with a release the overlay does
+  not package (7.1.49), see [Using another release of a series](#using-another-release-of-a-series).
+
+Try one without copying it:
+
+```bash
+nix develop "github:foundationdb-rs/overlay?dir=examples/rust"
+```
+
+From a clone, `nix develop ./examples/rust --override-input fdb-overlay .` uses the overlay of
+the checkout instead of the published one.
+
+## Packages
+
+The overlay (`overlays.default`) adds one attribute per FoundationDB series and per component.
+`XY` is the series without the dot: `74` for 7.4, `80` for 8.0.
+
+| Series | Packaged release | Client library | Server        | CLI        |
+|--------|------------------|----------------|---------------|------------|
+| 7.1    | 7.1.61           | `libfdb71`     | `fdbserver71` | `fdbcli71` |
+| 7.2    | 7.2.9            | `libfdb72`     |               |            |
+| 7.3    | 7.3.69           | `libfdb73`     | `fdbserver73` | `fdbcli73` |
+| 7.4    | 7.4.6            | `libfdb74`     | `fdbserver74` | `fdbcli74` |
+| 8.0    | 8.0.1            | `libfdb80`     | `fdbserver80` | `fdbcli80` |
+
+7.2 is the client library only. There is no unsuffixed `fdbserver` or `fdbcli`. The only
+unsuffixed attribute is `libfdb`, a legacy alias of `libfdb71` kept so that existing users do
+not break: prefer the suffixed names, and pick the same series for the three components (a
+client only talks to a server of its own series). Another release of a series is an
+[`override`](#using-another-release-of-a-series) away.
+
+The same packages are flake outputs under the same names (`packages.<system>.libfdb74`, ...),
+restricted to the ones your system has; `nix flake show github:foundationdb-rs/overlay` lists
+them. The flake also exposes `devShells.<system>.default` (`libfdb74`, `fdbserver74` and
+`fdbcli74`) and a `formatter` (`nix fmt`).
 
 ## Supported platforms
 
@@ -98,66 +173,6 @@ pkgs.libfdb74.override {
 The older `libfdb71.overrideAttrs { version = ...; sha256 = ...; }` form still works for
 `libfdb` on Linux, but nixpkgs warns about it; prefer `override`.
 
-## How to Use
-
-Add the overlay to the inputs of your `flake.nix`, and make it follow your `nixpkgs` so that
-only one nixpkgs is downloaded and evaluated:
-
-```nix
-{
-  inputs = {
-    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
-    fdb-overlay.url = "github:foundationdb-rs/overlay";
-    fdb-overlay.inputs.nixpkgs.follows = "nixpkgs";
-  };
-
-  outputs =
-    {
-      nixpkgs,
-      fdb-overlay,
-      ...
-    }:
-    let
-      system = "x86_64-linux";
-
-      pkgs = import nixpkgs {
-        inherit system;
-        overlays = [ fdb-overlay.overlays.default ];
-      };
-    in
-    {
-      devShells.${system}.default = pkgs.mkShell {
-        packages = with pkgs; [
-          libfdb74
-          fdbserver74
-          fdbcli74
-        ];
-      };
-    };
-}
-```
-
-This creates a development shell with the client library, the server and the CLI of 7.4.
-
-### Examples
-
-Two complete flakes live in [`examples`](./examples/), both built by CI:
-
-- [`examples/rust`](./examples/rust/flake.nix): a Rust development shell for
-  [foundationdb-rs](https://github.com/foundationdb-rs/foundationdb-rs) on the three supported
-  systems, with the toolchain, bindgen's environment, `libfdb74`, `fdbserver74` and `fdbcli74`.
-- [`examples/override`](./examples/override/flake.nix): a shell with a release the overlay does
-  not package (7.1.49), see [Using another release of a series](#using-another-release-of-a-series).
-
-Try one without copying it:
-
-```bash
-nix develop "github:foundationdb-rs/overlay?dir=examples/rust"
-```
-
-From a clone, `nix develop ./examples/rust --override-input fdb-overlay .` uses the overlay of
-the checkout instead of the published one.
-
 ## Adding or bumping a version
 
 Each series is one table in [`pkgs/sources`](./pkgs/sources) (`fdb_74.nix` for 7.4): the
@@ -184,6 +199,8 @@ The checks are generated for every series packaged for the current system:
 - `check-example-rust` builds the shell of the Rust example, links a Rust program against
   `libfdb_c` in it and runs it; `check-example-override` (x86_64-linux only) builds the shell of
   the override example.
+- `check-meta` checks the metadata of every package (license, provenance, `meta.mainProgram`),
+  and `check-devshell` builds the default shell.
 - `check-format` checks that every Nix file is formatted; `nix fmt` formats them.
 - `cluster-vm-test-XY` (x86_64-linux only, needs KVM) boots two NixOS VMs forming one cluster.
 
