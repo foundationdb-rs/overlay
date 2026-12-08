@@ -88,6 +88,23 @@
             grep -q world $out
           '';
 
+          # Every package of the overlay available on this system declares
+          # where it comes from, and every program can be run with
+          # `lib.getExe` / `nix run`. Evaluation fails otherwise.
+          checkMeta =
+            let
+              names = builtins.attrNames (import ./pkgs { inherit lib; inherit (pkgs) callPackage; });
+              available = lib.filter (n: lib.meta.availableOn pkgs.stdenv.hostPlatform pkgs.${n}) names;
+              checkOne = n:
+                let inherit (pkgs.${n}) meta; in
+                assert lib.assertMsg (meta.license == lib.licenses.asl20) "${n}: meta.license";
+                assert lib.assertMsg (meta.sourceProvenance == [ lib.sourceTypes.binaryNativeCode ]) "${n}: meta.sourceProvenance";
+                assert lib.assertMsg (meta ? description && meta ? homepage) "${n}: meta.description / meta.homepage";
+                assert lib.assertMsg (lib.hasPrefix "libfdb" n || lib.getExe pkgs.${n} == "${pkgs.${n}}/bin/${meta.mainProgram}") "${n}: meta.mainProgram";
+                n;
+            in
+            pkgs.writeText "check-meta" (lib.concatLines (map checkOne available));
+
           # Override check needs specific logic
           libfdb7149_override = pkgs.libfdb71.overrideAttrs (finalAttrs: previousAttrs: {
             version = "7.1.49";
@@ -122,6 +139,8 @@
           check-link-73 = checkLink pkgs.libfdb73 "check-link-73";
           check-link-74 = checkLink pkgs.libfdb74 "check-link-74";
           check-link-80 = checkLink pkgs.libfdb80 "check-link-80";
+
+          check-meta = checkMeta;
 
           check-cluster-74 = checkCluster pkgs.fdbserver74 pkgs.fdbcli74 "check-cluster-74";
           check-cluster-80 = checkCluster pkgs.fdbserver80 pkgs.fdbcli80 "check-cluster-80";

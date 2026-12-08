@@ -4,7 +4,7 @@
 # Upstream publishes them as the `fdb-headers-<version>.tar.gz` release asset,
 # but that archive omits fdb_c_types.h, which fdb_c.h includes. It is a plain
 # (not generated) file, so it is taken from the source tree at the release tag.
-{ stdenvNoCC, fetchurl, sources }:
+{ lib, stdenvNoCC, fetchurl, sources }:
 
 stdenvNoCC.mkDerivation {
   pname = "fdb-headers";
@@ -33,4 +33,11 @@ stdenvNoCC.mkDerivation {
   '';
 
   dontFixup = true;
+
+  meta = {
+    description = "FoundationDB C headers";
+    homepage = "https://www.foundationdb.org";
+    license = lib.licenses.asl20;
+    platforms = lib.platforms.all;
+  };
 }
