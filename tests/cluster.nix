@@ -75,7 +75,13 @@ pkgs.testers.nixosTest {
     )
     node1.log(node1.succeed("fdbcli --exec 'status' --timeout 10"))
 
-    node1.succeed("fdbcli --exec 'writemode on; set hello world' --timeout 10")
+    # The database may still be recovering after the second process joined
+    # (the status above then reports its data as unknown), and a commit
+    # caught by that recovery fails with commit_unknown_result (1021). The
+    # write is idempotent: retry it.
+    node1.wait_until_succeeds(
+        "fdbcli --exec 'writemode on; set hello world' --timeout 10", timeout=60
+    )
     node2.succeed("fdbcli --exec 'get hello' --timeout 10 | grep 'world'")
   '';
 }

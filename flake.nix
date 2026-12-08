@@ -261,8 +261,8 @@
               sha256 = "7464326281f8d3d6bad2e4fe85f494e84cd54a842fbed237c1fcbe3f1387f9d1";
             }
           );
-          # Overridden headers: 7.4.6 hashes given by hand, as a user would for
-          # a release that is not packaged.
+          # Overridden headers: the hashes of the packaged release given by
+          # hand, as a user would for a release that is not packaged.
           libfdb74Headers = pkgs.libfdb74.override {
             headers = { inherit ((import ./pkgs/sources/fdb_74.nix).headers) tarball types; };
           };

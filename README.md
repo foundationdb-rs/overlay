@@ -81,10 +81,10 @@ The overlay (`overlays.default`) adds one attribute per FoundationDB series and 
 
 | Series | Packaged release | Client library | Server        | CLI        |
 |--------|------------------|----------------|---------------|------------|
-| 7.1    | 7.1.61           | `libfdb71`     | `fdbserver71` | `fdbcli71` |
+| 7.1    | 7.1.67           | `libfdb71`     | `fdbserver71` | `fdbcli71` |
 | 7.2    | 7.2.9            | `libfdb72`     |               |            |
-| 7.3    | 7.3.69           | `libfdb73`     | `fdbserver73` | `fdbcli73` |
-| 7.4    | 7.4.6            | `libfdb74`     | `fdbserver74` | `fdbcli74` |
+| 7.3    | 7.3.81           | `libfdb73`     | `fdbserver73` | `fdbcli73` |
+| 7.4    | 7.4.11           | `libfdb74`     | `fdbserver74` | `fdbcli74` |
 | 8.0    | 8.0.1            | `libfdb80`     | `fdbserver80` | `fdbcli80` |
 
 7.2 is the client library only. There is no unsuffixed `fdbserver` or `fdbcli`. The only
@@ -179,6 +179,20 @@ Each series is one table in [`pkgs/sources`](./pkgs/sources) (`fdb_74.nix` for 7
 version, plus the hashes of its release assets per system. The overlay attributes
 (`libfdb74`, `fdbserver74`, `fdbcli74`) are generated from these files by
 [`pkgs/default.nix`](./pkgs/default.nix), so a bump or a new series only touches `pkgs/sources`.
+
+A patch bump is scripted:
+
+```bash
+scripts/update.sh          # every series, to its latest upstream release
+scripts/update.sh 7.4      # one series
+scripts/update.sh 7.4.11   # an exact release
+```
+
+It rewrites the table and the row of the table above from the `.sha256` files upstream
+publishes next to each release asset, without downloading or building anything: `nix flake check`
+(CI) then fetches and tests the new release. The
+[`Bump FoundationDB`](./.github/workflows/bump.yml) workflow runs it weekly and opens one pull
+request per outdated series.
 
 ## Testing
 

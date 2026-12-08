@@ -1,0 +1,74 @@
+name: "Bump FoundationDB"
+on:
+  # Weekly, like Dependabot. Upstream publishes patch releases every few weeks.
+  schedule:
+    - cron: "43 5 * * 1"
+  workflow_dispatch:
+permissions:
+  contents: write
+  pull-requests: write
+  # To start the CI workflow on the pull requests opened here (see below).
+  actions: write
+concurrency:
+  group: ${{ github.workflow }}
+jobs:
+  bump:
+    name: "one pull request per series"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: cachix/install-nix-action@v31
+      - name: Open or refresh the pull request of each outdated series
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          for table in pkgs/sources/fdb_*.nix; do
+            git checkout --quiet --force "origin/$BASE"
+            version=$(nix eval --raw --file "$table" version)
+            series=${version%.*}
+            branch=bump/fdb-$series
+
+            # Prints "<series> <old> <new>", or nothing when up to date.
+            result=$(scripts/update.sh "$series")
+            [ -n "$result" ] || continue
+            read -r _ old new <<<"$result"
+
+            title="feat: bump FoundationDB $series to $new"
+            git checkout --quiet -B "$branch"
+            git commit --quiet --all --message "$title"
+
+            # Nothing to do if the branch already holds this bump on top of
+            # the current base (a pull request waiting to be merged).
+            if git fetch --quiet origin "$branch" 2>/dev/null \
+              && git diff --quiet FETCH_HEAD HEAD \
+              && git merge-base --is-ancestor "origin/$BASE" FETCH_HEAD; then
+              echo "$series: $branch is already at $new"
+              continue
+            fi
+            git push --quiet --force origin "$branch"
+
+            body="Bumps FoundationDB $series from $old to $new, with \`scripts/update.sh $series\`.
+
+          Release notes: https://github.com/apple/foundationdb/releases/tag/$new
+
+          The hashes are the ones upstream publishes; CI fetches and tests the release on every system. A consumer's own tests (for foundationdb-rs: the simulation job, sensitive to ABI changes in fdbserver) are the last gate."
+            number=$(gh pr list --head "$branch" --state open --json number --jq '.[0].number // empty')
+            if [ -n "$number" ]; then
+              gh pr edit "$number" --title "$title" --body "$body"
+            else
+              gh pr create --base "$BASE" --head "$branch" --title "$title" --body "$body"
+            fi
+
+            # A push made with the workflow's token does not start workflows,
+            # so CI would never run on this pull request. Starting it by hand
+            # is allowed: its checks attach to the commit, hence show up on
+            # the pull request.
+            gh workflow run ci.yml --ref "$branch"
+          done
