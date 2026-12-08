@@ -1,0 +1,41 @@
+# Unpacks the official FoundationDB macOS installer (.pkg) into
+#   $out/clients/usr/local/{bin,lib,include,...}
+#   $out/server/usr/local/libexec/{fdbserver,fdbmonitor}
+#
+# A .pkg is a xar archive whose sub-packages carry a gzipped cpio "Payload".
+# The Mach-O files are copied untouched so their code signature stays valid.
+{ stdenvNoCC, fetchurl, xar, cpio, sources }:
+
+let
+  src = sources.darwin.${stdenvNoCC.hostPlatform.system}
+    or (throw "FoundationDB ${sources.version}: no macOS installer for ${stdenvNoCC.hostPlatform.system}");
+in
+stdenvNoCC.mkDerivation {
+  pname = "foundationdb-macos-pkg";
+  inherit (sources) version;
+
+  src = fetchurl {
+    url = "https://github.com/apple/foundationdb/releases/download/${sources.version}/FoundationDB-${sources.version}_${src.arch}.pkg";
+    sha256 = src.pkg;
+  };
+
+  nativeBuildInputs = [ xar cpio ];
+
+  unpackPhase = ''
+    runHook preUnpack
+    mkdir pkg
+    xar -xf $src -C pkg
+    runHook postUnpack
+  '';
+
+  installPhase = ''
+    runHook preInstall
+    for part in clients server; do
+      mkdir -p $out/$part
+      gzip -dc pkg/FoundationDB-$part.pkg/Payload | (cd $out/$part && cpio -idm --quiet)
+    done
+    runHook postInstall
+  '';
+
+  dontFixup = true;
+}

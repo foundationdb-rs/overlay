@@ -21,4 +21,6 @@ stdenv.mkDerivation (finalAttrs: {
       chmod 555 $out/include/libfdb_c.so
     ''
   ];
+
+  meta.platforms = [ "x86_64-linux" ];
 })

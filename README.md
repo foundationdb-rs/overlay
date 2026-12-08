@@ -13,6 +13,22 @@ This overlay provides the following packages:
 *   `fdbcli`: The FoundationDB command-line interface.
     *   Versions: 7.1, 7.3, 7.4
 
+## Supported platforms
+
+| Versions | x86_64-linux | aarch64-linux | aarch64-darwin (Apple Silicon) |
+|----------|:------------:|:-------------:|:------------------------------:|
+| 7.1, 7.2 | yes          |               |                                |
+| 7.3, 7.4 | yes          | yes           | yes                            |
+
+On Linux, packages wrap the standalone binaries from the GitHub release. On macOS they are
+extracted from Apple's official installer (`FoundationDB-<version>_arm64.pkg`), so `fdbserver`
+runs natively, no container needed. `fdbserver` and `fdbcli` are copied untouched (Apple's code
+signature stays valid). `libfdb_c.dylib` gets its install name rewritten to its store path, so
+binaries linked against it run without `DYLD_LIBRARY_PATH`.
+
+`libfdb` exposes the library under `$out/include` on every platform (`libfdb_c.so` on Linux,
+`libfdb_c.dylib` on macOS), so `FDB_CLIENT_LIB_PATH=${libfdb74}/include` works everywhere.
+
 ## How to Use
 
 To use this overlay, add it to your `flake.nix` inputs:
@@ -52,7 +68,9 @@ For more advanced usage, such as using specific versions or overriding packages,
 
 ## Testing
 
-To check that the overlay is working correctly, you can run the following command:
+To check that the overlay is working correctly, you can run the following command (the NixOS
+VM tests only run on x86_64-linux; every platform links a C program against `libfdb_c` and
+starts a single-process 7.4 cluster):
 
 ```bash
 nix flake check .
