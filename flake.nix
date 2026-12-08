@@ -7,7 +7,7 @@
 
   outputs = { self, nixpkgs }:
     let
-      supportedSystems = [ "x86_64-linux" ];
+      supportedSystems = [ "x86_64-linux" "aarch64-linux" "aarch64-darwin" ];
       forAllSystems = f: nixpkgs.lib.genAttrs supportedSystems (system: f system);
       pkgsFor = system: import nixpkgs { inherit system; overlays = [ self.overlays.default ]; };
     in
@@ -34,13 +34,50 @@
       checks = forAllSystems (system:
         let
           pkgs = pkgsFor system;
+          inherit (pkgs) lib;
+          isX86Linux = system == "x86_64-linux";
+          libName = if pkgs.stdenv.hostPlatform.isDarwin then "libfdb_c.dylib" else "libfdb_c.so";
+
           checkLib = pkg: name: pkgs.runCommand name { buildInputs = [ pkg ]; } ''
-            if [ ! -f "${pkg}/include/libfdb_c.so" ]; then
-              echo "Error: ${pkg}/include/libfdb_c.so not found!"
+            if [ ! -f "${pkg}/include/${libName}" ]; then
+              echo "Error: ${pkg}/include/${libName} not found!"
               exit 1
             fi
             touch $out
           '';
+
+          # Link a C program against libfdb_c and run it: proves the library
+          # loads on this platform (patchelf on Linux, install name + code
+          # signature on macOS) without any LD_LIBRARY_PATH/DYLD_LIBRARY_PATH.
+          checkLink = pkg: name: pkgs.runCommandCC name { } ''
+            cat > main.c <<'EOF'
+            #include <stdio.h>
+            int fdb_get_max_api_version(void);
+            int main(void) { printf("%d\n", fdb_get_max_api_version()); return 0; }
+            EOF
+            $CC main.c -L${pkg}/include -lfdb_c -o main
+            ./main | tee $out
+            test "$(cat $out)" -gt 0
+          '';
+
+          # Start a single-process cluster with fdbserver, then write and read
+          # a key with fdbcli. Runs in the build sandbox, so it also works on
+          # macOS where the NixOS VM tests below are not available.
+          checkCluster = fdbserver: fdbcli: name: pkgs.runCommand name { __darwinAllowLocalNetworking = true; } ''
+            export HOME=$TMPDIR
+            mkdir -p data logs
+            port=$((20000 + RANDOM % 20000))
+            echo "test:test@127.0.0.1:$port" > fdb.cluster
+            ${fdbserver}/bin/fdbserver -p 127.0.0.1:$port -C fdb.cluster -d data -L logs &
+            server=$!
+            trap 'kill $server' EXIT
+            fdbcli() { ${fdbcli}/bin/fdbcli -C fdb.cluster --timeout 30 --exec "$1"; }
+            fdbcli 'configure new single memory'
+            fdbcli 'writemode on; set hello world'
+            fdbcli 'get hello' | tee $out
+            grep -q world $out
+          '';
+
           # Override check needs specific logic
           libfdb7149_override = pkgs.libfdb71.overrideAttrs (finalAttrs: previousAttrs: {
             version = "7.1.49";
@@ -48,38 +85,41 @@
           });
         in
         {
-          # Original fdbserver check
-          fdbserver-help-71 = pkgs.runCommand "fdbserver-help-check-71" { buildInputs = [ pkgs.fdbserver71 ]; } ''
-            ${pkgs.fdbserver71}/bin/fdbserver --help > $out
-          '';
-
-          fdbserver-help-73 = pkgs.runCommand "fdbserver-help-check-73" { buildInputs = [ pkgs.fdbserver73 ]; } ''
+          fdbserver-help-73 = pkgs.runCommand "fdbserver-help-check-73" { } ''
             ${pkgs.fdbserver73}/bin/fdbserver --help > $out
           '';
-
-          fdbserver-help-74 = pkgs.runCommand "fdbserver-help-check-74" { buildInputs = [ pkgs.fdbserver74 ]; } ''
+          fdbserver-help-74 = pkgs.runCommand "fdbserver-help-check-74" { } ''
             ${pkgs.fdbserver74}/bin/fdbserver --help > $out
           '';
 
-          # fdbcli checks
-          fdbcli-help-71 = pkgs.runCommand "fdbcli-help-check-71" { buildInputs = [ pkgs.fdbcli71 ]; } ''
-            ${pkgs.fdbcli71}/bin/fdbcli --help > $out
-          '';
-
-          fdbcli-help-73 = pkgs.runCommand "fdbcli-help-check-73" { buildInputs = [ pkgs.fdbcli73 ]; } ''
+          fdbcli-help-73 = pkgs.runCommand "fdbcli-help-check-73" { } ''
             ${pkgs.fdbcli73}/bin/fdbcli --help > $out
           '';
-
-          fdbcli-help-74 = pkgs.runCommand "fdbcli-help-check-74" { buildInputs = [ pkgs.fdbcli74 ]; } ''
+          fdbcli-help-74 = pkgs.runCommand "fdbcli-help-check-74" { } ''
             ${pkgs.fdbcli74}/bin/fdbcli --help > $out
           '';
 
-          # Example Checks
+          check-simple-73 = checkLib pkgs.libfdb73 "check-simple-73";
+          check-simple-74 = checkLib pkgs.libfdb74 "check-simple-74";
+
+          check-link-73 = checkLink pkgs.libfdb73 "check-link-73";
+          check-link-74 = checkLink pkgs.libfdb74 "check-link-74";
+
+          check-cluster-74 = checkCluster pkgs.fdbserver74 pkgs.fdbcli74 "check-cluster-74";
+        }
+        # 7.1 and 7.2 are only packaged for x86_64-linux, and the NixOS VM
+        # tests need a Linux host with KVM.
+        // lib.optionalAttrs isX86Linux {
+          fdbserver-help-71 = pkgs.runCommand "fdbserver-help-check-71" { } ''
+            ${pkgs.fdbserver71}/bin/fdbserver --help > $out
+          '';
+          fdbcli-help-71 = pkgs.runCommand "fdbcli-help-check-71" { } ''
+            ${pkgs.fdbcli71}/bin/fdbcli --help > $out
+          '';
+
           check-simple = checkLib pkgs.libfdb "check-simple"; # Checks default (libfdb71)
           check-simple-71 = checkLib pkgs.libfdb71 "check-simple-71";
           check-simple-72 = checkLib pkgs.libfdb72 "check-simple-72";
-          check-simple-73 = checkLib pkgs.libfdb73 "check-simple-73";
-          check-simple-74 = checkLib pkgs.libfdb74 "check-simple-74";
           check-override = checkLib libfdb7149_override "check-override"; # Checks the overridden 7.1.49
 
           # VM Tests

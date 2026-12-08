@@ -6,7 +6,15 @@ on:
   pull_request:
 jobs:
   checks:
-    runs-on: ubuntu-latest
+    name: "nix flake check (${{ matrix.os }})"
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-latest     # x86_64-linux, includes the NixOS VM tests
+          - ubuntu-24.04-arm  # aarch64-linux
+          - macos-latest      # aarch64-darwin
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
       - uses: cachix/install-nix-action@v31

@@ -18,4 +18,6 @@ stdenv.mkDerivation (finalAttrs: {
     cp $src $out/bin/fdbcli
     chmod +x $out/bin/fdbcli
   '';
+
+  meta.platforms = [ "x86_64-linux" ];
 })
