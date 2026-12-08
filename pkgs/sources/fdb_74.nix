@@ -5,6 +5,13 @@
 {
   version = "7.4.6";
 
+  # C headers for Linux (see ../common/fdb-headers.nix); the macOS installer
+  # bundles its own.
+  headers = {
+    tarball = "b4928a3a6e4e4f9da9db1c24f50bff6d5d5e510244487ee742c3a1925e34e748";
+    types = "9848a26a04ab6bf15774ca888cfbf3e6054e76c413272a2b9d16d316d7403589";
+  };
+
   linux = {
     x86_64-linux = {
       arch = "x86_64";

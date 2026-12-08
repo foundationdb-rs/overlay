@@ -28,26 +28,40 @@
           isX86Linux = system == "x86_64-linux";
           libName = if pkgs.stdenv.hostPlatform.isDarwin then "libfdb_c.dylib" else "libfdb_c.so";
 
+          # The layout every libfdb package must have: the library in
+          # $out/lib, its historical location $out/include still resolving,
+          # and the setup hook pointing FDB_CLIENT_LIB_PATH at $out/lib.
           checkLib = pkg: name: pkgs.runCommand name { buildInputs = [ pkg ]; } ''
-            if [ ! -f "${pkg}/include/${libName}" ]; then
-              echo "Error: ${pkg}/include/${libName} not found!"
+            for path in "${pkg}/lib/${libName}" "${pkg}/include/${libName}"; do
+              if [ ! -f "$path" ]; then
+                echo "Error: $path not found!"
+                exit 1
+              fi
+            done
+            if [ "$FDB_CLIENT_LIB_PATH" != "${pkg}/lib" ]; then
+              echo "Error: FDB_CLIENT_LIB_PATH is '$FDB_CLIENT_LIB_PATH', expected ${pkg}/lib"
               exit 1
             fi
             touch $out
           '';
 
-          # Link a C program against libfdb_c and run it: proves the library
-          # loads on this platform (patchelf on Linux, install name + code
-          # signature on macOS) without any LD_LIBRARY_PATH/DYLD_LIBRARY_PATH.
-          checkLink = pkg: name: pkgs.runCommandCC name { } ''
+          # Compile a C program against the shipped headers, link it against
+          # libfdb_c and run it. The package is only a build input: no -I, no
+          # -L, and no LD_LIBRARY_PATH/DYLD_LIBRARY_PATH at run time (patchelf
+          # on Linux, install name + code signature on macOS).
+          checkLink = pkg: name: pkgs.runCommandCC name { buildInputs = [ pkg ]; } ''
+            test -f ${pkg}/include/foundationdb/fdb.options
             cat > main.c <<'EOF'
+            #define FDB_API_VERSION 730
+            #include <foundationdb/fdb_c.h>
             #include <stdio.h>
-            int fdb_get_max_api_version(void);
-            int main(void) { printf("%d\n", fdb_get_max_api_version()); return 0; }
+            int main(void) {
+              printf("%d\n", fdb_get_max_api_version());
+              return fdb_get_max_api_version() >= FDB_API_VERSION ? 0 : 1;
+            }
             EOF
-            $CC main.c -L${pkg}/include -lfdb_c -o main
+            $CC -Wall -Werror main.c -lfdb_c -o main
             ./main | tee $out
-            test "$(cat $out)" -gt 0
           '';
 
           # Start a single-process cluster with fdbserver, then write and read

@@ -21,7 +21,7 @@
     {
       devShells."${system}".default = pkgs.mkShell {
         nativeBuildInputs = with pkgs; [ libfdb73 ];
-        FDB_LIB_PATH = "${pkgs.libfdb73}/include";
+        FDB_LIB_PATH = "${pkgs.libfdb73}/lib";
       };
     };
 }

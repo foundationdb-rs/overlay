@@ -1,9 +1,12 @@
 # libfdb_c for a given FoundationDB release (see ../sources).
 #
-# Layout:
-#   Linux: $out/include/libfdb_c.so (historical layout, kept for compatibility)
-#   macOS: $out/lib/libfdb_c.dylib, plus $out/include/libfdb_c.dylib -> ../lib,
-#          so `FDB_CLIENT_LIB_PATH=$out/include` works on every platform.
+# Layout, on every platform (libfdb_c.so on Linux, libfdb_c.dylib on macOS):
+#   $out/lib/libfdb_c.{so,dylib}       the library, found by `buildInputs`
+#   $out/include/foundationdb/         fdb_c.h and friends, plus fdb.options
+#                                      (releases that publish headers: 7.3+)
+#   $out/include/libfdb_c.{so,dylib}   -> ../lib, the historical location, so
+#                                      `FDB_CLIENT_LIB_PATH=$out/include` keeps working
+#   $out/nix-support/setup-hook        exports FDB_CLIENT_LIB_PATH=$out/lib
 #
 # On macOS the dylib's install name is rewritten from @rpath/libfdb_c.dylib to
 # its absolute store path, so binaries linked against it run without any
@@ -15,6 +18,13 @@ let
   # Evaluated lazily: only a Linux build on a system missing from the table throws.
   linux = sources.linux.${system}
     or (throw "FoundationDB ${sources.version}: no Linux release asset for ${system}");
+
+  # Consumers that put libfdb in their build inputs (foundationdb-sys reads
+  # this variable) find the library without spelling out a store path.
+  installSetupHook = ''
+    mkdir -p $out/nix-support
+    echo "export FDB_CLIENT_LIB_PATH=$out/lib" > $out/nix-support/setup-hook
+  '';
 in
 stdenv.mkDerivation (finalAttrs: {
   pname = "libfdb_c";
@@ -37,6 +47,7 @@ stdenv.mkDerivation (finalAttrs: {
     chmod 555 $out/lib/libfdb_c.dylib
     ln -s ../lib/libfdb_c.dylib $out/include/libfdb_c.dylib
     cp -r $src/clients/usr/local/include/foundationdb $out/include/foundationdb
+    ${installSetupHook}
     runHook postInstall
   '';
 } else {
@@ -48,14 +59,30 @@ stdenv.mkDerivation (finalAttrs: {
     sha256 = "${finalAttrs.sha256}";
   };
 
+  # Directory of C headers copied to $out/include/foundationdb, or null.
+  # Only the packaged version has known hashes: overriding `version` drops the
+  # headers unless `fdbHeaders` is overridden too.
+  fdbHeaders =
+    if sources ? headers && finalAttrs.version == sources.version
+    then callPackage ./fdb-headers.nix { inherit sources; }
+    else null;
+
   nativeBuildInputs = [ autoPatchelfHook xz zlib ];
 
   unpackPhase = ":";
 
   installPhase = ''
-    mkdir -p $out/include
-    cp $src $out/include/libfdb_c.so
-    chmod 555 $out/include/libfdb_c.so
+    runHook preInstall
+    mkdir -p $out/lib $out/include
+    cp $src $out/lib/libfdb_c.so
+    chmod 555 $out/lib/libfdb_c.so
+    ln -s ../lib/libfdb_c.so $out/include/libfdb_c.so
+    if [ -n "$fdbHeaders" ]; then
+      mkdir $out/include/foundationdb
+      cp $fdbHeaders/* $out/include/foundationdb/
+    fi
+    ${installSetupHook}
+    runHook postInstall
   '';
 })
 // {

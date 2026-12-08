@@ -29,8 +29,25 @@ runs natively, no container needed. `fdbserver` and `fdbcli` are copied untouche
 signature stays valid). `libfdb_c.dylib` gets its install name rewritten to its store path, so
 binaries linked against it run without `DYLD_LIBRARY_PATH`.
 
-`libfdb` exposes the library under `$out/include` on every platform (`libfdb_c.so` on Linux,
-`libfdb_c.dylib` on macOS), so `FDB_CLIENT_LIB_PATH=${libfdb74}/include` works everywhere.
+### `libfdb` layout
+
+| Path | Content |
+|------|---------|
+| `$out/lib/libfdb_c.so` (`.dylib` on macOS) | the C client library |
+| `$out/include/foundationdb/` | `fdb_c.h`, `fdb_c_apiversion.g.h`, `fdb_c_options.g.h`, `fdb_c_types.h` and `fdb.options` (7.3 and later; upstream publishes no headers for 7.1 and 7.2) |
+| `$out/include/libfdb_c.so` (`.dylib` on macOS) | symlink to the library, its location before the `$out/lib` layout |
+
+Putting a `libfdb` package in `buildInputs` (or in `packages` of a `mkShell`) is enough to
+compile and link against it: the compiler finds `<foundationdb/fdb_c.h>` and `-lfdb_c`, and a
+setup hook exports `FDB_CLIENT_LIB_PATH=$out/lib`, which
+[foundationdb-rs](https://github.com/foundationdb-rs/foundationdb-rs) reads. With several
+`libfdb` versions in the same environment, the last one sets the variable.
+
+Existing setups that point at `${libfdb74}/include` keep working through the symlink.
+
+Overriding `version` and `sha256` (see the [override example](./examples/override/flake.nix))
+yields a package without headers, since their hashes are only known for the packaged version.
+Override `fdbHeaders` with a directory of headers to add them back.
 
 ## How to Use
 
