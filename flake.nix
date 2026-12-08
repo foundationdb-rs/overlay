@@ -2,7 +2,7 @@
   description = "A flake to setup the client part and server for FoundationDB";
 
   inputs = {
-    nixpkgs.url = "nixpkgs";
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
   };
 
   outputs = { self, nixpkgs }:
