@@ -20,6 +20,25 @@
           inherit system;
           overlays = [ self.overlays.default ];
         };
+
+      # The packages of the overlay that exist on a system (7.1 and 7.2 are
+      # x86_64-linux only, for instance). `packages` and every generated
+      # check come from this set, so a new file in pkgs/sources is exposed
+      # and checked without touching this file.
+      availableFor =
+        pkgs:
+        let
+          inherit (pkgs) lib;
+          names = builtins.attrNames (
+            import ./pkgs {
+              inherit lib;
+              inherit (pkgs) callPackage;
+            }
+          );
+        in
+        lib.filterAttrs (_: lib.meta.availableOn pkgs.stdenv.hostPlatform) (
+          lib.genAttrs names (n: pkgs.${n})
+        );
     in
     {
       # libfdbXY, fdbserverXY and fdbcliXY are generated from pkgs/sources
@@ -35,6 +54,40 @@
           libfdb = final.libfdb71;
         };
 
+      # `nix build .#libfdb74`, `nix run github:foundationdb-rs/overlay#fdbcli74`:
+      # the packages of the overlay, restricted to the ones this system has.
+      packages = forAllSystems (
+        system:
+        let
+          pkgs = pkgsFor system;
+          available = availableFor pkgs;
+        in
+        available
+        # The unversioned default of the overlay, where its series exists.
+        // pkgs.lib.optionalAttrs (available ? libfdb71) { inherit (pkgs) libfdb; }
+      );
+
+      # A shell with the client library, server and CLI of 7.4, the latest
+      # series foundationdb-rs supports: `nix develop github:foundationdb-rs/overlay`.
+      devShells = forAllSystems (
+        system:
+        let
+          pkgs = pkgsFor system;
+        in
+        {
+          default = pkgs.mkShell {
+            packages = [
+              pkgs.libfdb74
+              pkgs.fdbserver74
+              pkgs.fdbcli74
+            ];
+          };
+        }
+      );
+
+      # `nix fmt` formats every Nix file of the repository.
+      formatter = forAllSystems (system: (pkgsFor system).nixfmt-tree);
+
       # Add checks
       checks = forAllSystems (
         system:
@@ -46,15 +99,8 @@
 
           # The packages of the overlay that exist on this system, and the
           # series ("71", "74", ...) they belong to. Every check below is
-          # generated from these lists, so a new file in pkgs/sources is
-          # checked without touching this file.
-          names = builtins.attrNames (
-            import ./pkgs {
-              inherit lib;
-              inherit (pkgs) callPackage;
-            }
-          );
-          available = lib.filter (n: lib.meta.availableOn pkgs.stdenv.hostPlatform pkgs.${n}) names;
+          # generated from these lists.
+          available = builtins.attrNames (availableFor pkgs);
           seriesWith = prefix: map (lib.removePrefix prefix) (lib.filter (lib.hasPrefix prefix) available);
           libSeries = seriesWith "libfdb";
           # Series that can run a cluster here: fdbserver and fdbcli both packaged.
@@ -244,6 +290,14 @@
         // perSeries clusterSeries "check-cluster" checkCluster
         // {
           check-meta = checkMeta;
+          # Every Nix file is formatted the way `nix fmt` formats it.
+          check-format = pkgs.runCommand "check-format" { nativeBuildInputs = [ pkgs.nixfmt ]; } ''
+            cd ${self}
+            find . -name '*.nix' -exec nixfmt --check {} +
+            touch $out
+          '';
+          # Build the default shell: `nix flake check` only evaluates it.
+          check-devshell = self.devShells.${system}.default;
         }
         // lib.optionalAttrs isX86Linux (
           {

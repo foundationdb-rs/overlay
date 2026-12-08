@@ -13,6 +13,16 @@ This overlay provides the following packages:
 *   `fdbcli`: The FoundationDB command-line interface.
     *   Versions: 7.1, 7.3, 7.4, 8.0
 
+The same packages are flake outputs, named `libfdbXY`, `fdbserverXY` and `fdbcliXY` (`nix flake
+show github:foundationdb-rs/overlay` lists the ones your system has), so they can be built or
+run without writing a flake:
+
+```bash
+nix build github:foundationdb-rs/overlay#libfdb74
+nix run github:foundationdb-rs/overlay#fdbcli74 -- --version
+nix develop github:foundationdb-rs/overlay   # shell with libfdb74, fdbserver74 and fdbcli74
+```
+
 ## Supported platforms
 
 | Versions      | x86_64-linux | aarch64-linux | aarch64-darwin (Apple Silicon) |
@@ -148,6 +158,7 @@ The checks are generated for every series packaged for the current system:
 - `check-cluster-XY` starts a single-process cluster with `fdbserverXY`, writes a key with
   `fdbcliXY`, and reads it back from a C client linked against `libfdbXY`
   ([`tests/client.c`](./tests/client.c)). It runs in the build sandbox, so it also runs on macOS.
+- `check-format` checks that every Nix file is formatted; `nix fmt` formats them.
 - `cluster-vm-test-XY` (x86_64-linux only, needs KVM) boots two NixOS VMs forming one cluster.
 
 A client only talks to a server of its own series; reaching another series needs the
