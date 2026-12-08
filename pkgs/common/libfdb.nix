@@ -29,6 +29,8 @@ in
 stdenv.mkDerivation (finalAttrs: {
   pname = "libfdb_c";
   inherit (sources) version;
+
+  strictDeps = true;
 }
 // (if stdenv.hostPlatform.isDarwin then {
   src = callPackage ./macos-pkg.nix { inherit sources; };
@@ -67,9 +69,15 @@ stdenv.mkDerivation (finalAttrs: {
     then callPackage ./fdb-headers.nix { inherit sources; }
     else null;
 
-  nativeBuildInputs = [ autoPatchelfHook xz zlib ];
+  nativeBuildInputs = [ autoPatchelfHook ];
+  # Runtime libraries autoPatchelf resolves DT_NEEDED entries against. What
+  # the library needs varies by series (7.3: both, 8.0: zlib only, 7.1 and
+  # 7.4: neither); only the ones it actually links end up in its RPATH and
+  # closure.
+  buildInputs = [ xz zlib ];
 
-  unpackPhase = ":";
+  # The release asset is a bare shared object, not an archive.
+  dontUnpack = true;
 
   installPhase = ''
     runHook preInstall
@@ -86,10 +94,7 @@ stdenv.mkDerivation (finalAttrs: {
   '';
 })
 // {
-  meta = {
-    description = "FoundationDB C client library ${sources.version}";
-    homepage = "https://github.com/apple/foundationdb";
-    license = lib.licenses.asl20;
-    platforms = builtins.attrNames sources.linux ++ builtins.attrNames sources.darwin;
+  meta = import ./meta.nix { inherit lib sources; } // {
+    description = "FoundationDB C client library";
   };
 })

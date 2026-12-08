@@ -4,7 +4,7 @@
 #
 # A .pkg is a xar archive whose sub-packages carry a gzipped cpio "Payload".
 # The Mach-O files are copied untouched so their code signature stays valid.
-{ stdenvNoCC, fetchurl, xar, cpio, sources }:
+{ lib, stdenvNoCC, fetchurl, xar, cpio, sources }:
 
 let
   src = sources.darwin.${stdenvNoCC.hostPlatform.system}
@@ -19,6 +19,7 @@ stdenvNoCC.mkDerivation {
     sha256 = src.pkg;
   };
 
+  strictDeps = true;
   nativeBuildInputs = [ xar cpio ];
 
   unpackPhase = ''
@@ -38,4 +39,9 @@ stdenvNoCC.mkDerivation {
   '';
 
   dontFixup = true;
+
+  meta = import ./meta.nix { inherit lib sources; } // {
+    description = "Unpacked FoundationDB macOS installer";
+    platforms = builtins.attrNames sources.darwin;
+  };
 }

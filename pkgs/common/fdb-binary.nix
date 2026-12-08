@@ -19,6 +19,8 @@ in
 stdenv.mkDerivation (finalAttrs: {
   pname = binary;
   inherit (sources) version;
+
+  strictDeps = true;
 }
 // (if stdenv.hostPlatform.isDarwin then {
   src = callPackage ./macos-pkg.nix { inherit sources; };
@@ -38,23 +40,27 @@ stdenv.mkDerivation (finalAttrs: {
     sha256 = linux.${binary};
   };
 
-  nativeBuildInputs = [ autoPatchelfHook xz zlib ];
+  nativeBuildInputs = [ autoPatchelfHook ];
+  # Runtime libraries autoPatchelf resolves DT_NEEDED entries against. What a
+  # binary needs varies by series (7.3: both, 8.0: zlib only, 7.1 and 7.4:
+  # neither); only the ones it actually links end up in its RPATH and closure.
+  buildInputs = [ xz zlib ];
 
   # The release asset is a bare binary, not an archive.
-  unpackPhase = ":";
+  dontUnpack = true;
 
   installPhase = ''
-    mkdir -p $out/bin
-    cp $src $out/bin/${binary}
-    chmod +x $out/bin/${binary}
+    runHook preInstall
+    install -Dm755 $src $out/bin/${binary}
+    runHook postInstall
   '';
 })
 // {
-  meta = {
-    description = "FoundationDB ${binary} ${sources.version}";
-    homepage = "https://github.com/apple/foundationdb";
-    license = lib.licenses.asl20;
-    platforms = builtins.attrNames sources.linux ++ builtins.attrNames sources.darwin;
+  meta = import ./meta.nix { inherit lib sources; } // {
+    description = {
+      fdbserver = "FoundationDB server";
+      fdbcli = "FoundationDB command line interface";
+    }.${binary};
     mainProgram = binary;
   };
 })
