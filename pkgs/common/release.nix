@@ -8,17 +8,26 @@
 # (.pkg) on macOS. A table hash only matches the table's version, so
 # overriding `version` alone is an evaluation error rather than a hash
 # mismatch at build time.
-{ sources, version, hash, system }:
+{
+  sources,
+  version,
+  hash,
+  system,
+}:
 
 {
   inherit version;
 
   # The hash of an asset, given the one the table has for `sources.version`.
-  hashOr = tableHash:
-    if hash != null then hash
-    else if version == sources.version then tableHash
-    else throw ''
-      FoundationDB ${version}: overriding `version` also needs `hash`, the SRI hash of the release asset for ${system}, e.g.
-        pkg.override { version = "${version}"; hash = "sha256-..."; }
-    '';
+  hashOr =
+    tableHash:
+    if hash != null then
+      hash
+    else if version == sources.version then
+      tableHash
+    else
+      throw ''
+        FoundationDB ${version}: overriding `version` also needs `hash`, the SRI hash of the release asset for ${system}, e.g.
+          pkg.override { version = "${version}"; hash = "sha256-..."; }
+      '';
 }

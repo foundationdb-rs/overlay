@@ -1,13 +1,23 @@
 # Two NixOS VMs forming one cluster: fdbserver runs on each node as a systemd
 # service under the `fdb` user, and fdbcli on node1 configures the database
 # and reads back a key. Defaults to 7.4; flake.nix runs it for every series.
-{ pkgs, fdbserver ? pkgs.fdbserver74, fdbcli ? pkgs.fdbcli74, ... }:
+{
+  pkgs,
+  fdbserver ? pkgs.fdbserver74,
+  fdbcli ? pkgs.fdbcli74,
+  ...
+}:
 
 let
   port = 4500;
   node = address: {
     networking.firewall.enable = false;
-    networking.interfaces.eth1.ipv4.addresses = [ { inherit address; prefixLength = 24; } ];
+    networking.interfaces.eth1.ipv4.addresses = [
+      {
+        inherit address;
+        prefixLength = 24;
+      }
+    ];
     environment.systemPackages = [ fdbcli ];
     environment.etc."foundationdb/fdb.cluster".text = "docker:docker@192.168.1.1:${toString port}";
 

@@ -6,7 +6,13 @@
 # (not generated) file, so it is taken from the source tree at the release tag.
 #
 # `headers` holds the SRI hashes of both files: { tarball; types; }.
-{ lib, stdenvNoCC, fetchurl, version, headers }:
+{
+  lib,
+  stdenvNoCC,
+  fetchurl,
+  version,
+  headers,
+}:
 
 stdenvNoCC.mkDerivation {
   pname = "fdb-headers";

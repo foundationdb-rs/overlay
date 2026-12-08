@@ -3,7 +3,11 @@
 # `platforms` is the list of systems the series has assets for, so a package
 # is not offered (and never silently fetches another architecture's binary)
 # where upstream ships nothing.
-{ lib, sources, version ? sources.version }:
+{
+  lib,
+  sources,
+  version ? sources.version,
+}:
 
 {
   homepage = "https://www.foundationdb.org";
