@@ -4,20 +4,22 @@
 # Upstream publishes them as the `fdb-headers-<version>.tar.gz` release asset,
 # but that archive omits fdb_c_types.h, which fdb_c.h includes. It is a plain
 # (not generated) file, so it is taken from the source tree at the release tag.
-{ lib, stdenvNoCC, fetchurl, sources }:
+#
+# `headers` holds the SRI hashes of both files: { tarball; types; }.
+{ lib, stdenvNoCC, fetchurl, version, headers }:
 
 stdenvNoCC.mkDerivation {
   pname = "fdb-headers";
-  inherit (sources) version;
+  inherit version;
 
   src = fetchurl {
-    url = "https://github.com/apple/foundationdb/releases/download/${sources.version}/fdb-headers-${sources.version}.tar.gz";
-    sha256 = sources.headers.tarball;
+    url = "https://github.com/apple/foundationdb/releases/download/${version}/fdb-headers-${version}.tar.gz";
+    hash = headers.tarball;
   };
 
   typesHeader = fetchurl {
-    url = "https://raw.githubusercontent.com/apple/foundationdb/${sources.version}/bindings/c/foundationdb/fdb_c_types.h";
-    sha256 = sources.headers.types;
+    url = "https://raw.githubusercontent.com/apple/foundationdb/${version}/bindings/c/foundationdb/fdb_c_types.h";
+    hash = headers.types;
   };
 
   # The archive has no top-level directory.

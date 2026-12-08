@@ -8,7 +8,7 @@
   linux = {
     x86_64-linux = {
       arch = "x86_64";
-      libfdb = "8ddfdc5073217740e5e733323e8858a1c3ad496f8db985bd88a769d02ee8642a";
+      libfdb = "sha256-jd/cUHMhd0Dl5zMyPohYocOtSW+NuYW9iKdp0C7oZCo=";
     };
   };
 

@@ -8,29 +8,29 @@
   # C headers for Linux (see ../common/fdb-headers.nix); the macOS installer
   # bundles its own.
   headers = {
-    tarball = "a176e9dde97139f3ddcc14763e09b779a3e9fd21d375e360abcf45ff22c5734a";
-    types = "0efd0e813d313df23a730ae10a668e64eb303c1454980c58da5ac9814fb2f11f";
+    tarball = "sha256-oXbp3elxOfPdzBR2Pgm3eaPp/SHTdeNgq89F/yLFc0o=";
+    types = "sha256-Dv0OgT0xPfI6cwrhCmaOZOswPBRUmAxY2lrJgU+y8R8=";
   };
 
   linux = {
     x86_64-linux = {
       arch = "x86_64";
-      libfdb = "3934e236a33297c8d3a6b7cf3768c96c79df32c7303b459b48fd9183fe85f8fd";
-      fdbserver = "5ca7388ad5c068bc7477c522fb8e29d22f29f3adc9292c60191d15d368103125";
-      fdbcli = "50b9386005c17b1b16b84121af11e5c4c55e520be1e6c0681a294e59dd36ac64";
+      libfdb = "sha256-OTTiNqMyl8jTprfPN2jJbHnfMscwO0WbSP2Rg/6F+P0=";
+      fdbserver = "sha256-XKc4itXAaLx0d8Ui+44p0i8p863JKSxgGR0V02gQMSU=";
+      fdbcli = "sha256-ULk4YAXBexsWuEEhrxHlxMVeUgvh5sBoGilOWd02rGQ=";
     };
     aarch64-linux = {
       arch = "aarch64";
-      libfdb = "eba7b7fe425763a013532f7a04f896bcbef9e5a89ad992c8ac22b99f476146b2";
-      fdbserver = "edf8c17588e4b820f594f6e8b2721b909ecb404b7c61dbbd3bf345666530abb8";
-      fdbcli = "48266f48424c1e4e04ef38da50d78a66ee672010997b8eedf2017ece14e6b9c7";
+      libfdb = "sha256-66e3/kJXY6ATUy96BPiWvL755aia2ZLIrCK5n0dhRrI=";
+      fdbserver = "sha256-7fjBdYjkuCD1lPbosnIbkJ7LQEt8Ydu9O/NFZmUwq7g=";
+      fdbcli = "sha256-SCZvSEJMHk4E7zjaUNeKZu5nIBCZe47t8gF+zhTmucc=";
     };
   };
 
   darwin = {
     aarch64-darwin = {
       arch = "arm64";
-      pkg = "3db18e13f22d097b054ac5ccdf12025424b971bfe13e36ead8bb59a70e438ee3";
+      pkg = "sha256-PbGOE/ItCXsFSsXM3xICVCS5cb/hPjbq2LtZpw5DjuM=";
     };
   };
 }

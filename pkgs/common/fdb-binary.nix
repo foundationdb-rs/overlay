@@ -3,27 +3,44 @@
 # Linux: the standalone release binary, patched with autoPatchelf.
 # macOS: copied untouched from the official installer, so Apple's code
 #        signature stays valid (no strip, no fixup).
-{ lib, stdenv, fetchurl, callPackage, autoPatchelfHook, xz, zlib, sources, binary }:
+#
+# Another release of the series:
+#   pkg.override { version = "..."; hash = "sha256-..."; }
+# where `hash` is the SRI hash of the asset fetched on the current system
+# (the bare binary on Linux, the installer on macOS; see ./release.nix).
+{ lib
+, stdenv
+, fetchurl
+, callPackage
+, autoPatchelfHook
+, xz
+, zlib
+, sources
+, binary
+, version ? sources.version
+, hash ? null
+}:
 
 let
   system = stdenv.hostPlatform.system;
+  release = import ./release.nix { inherit sources version hash system; };
   # Evaluated lazily: only a Linux build on a system missing from the table throws.
   linux = sources.linux.${system}
-    or (throw "FoundationDB ${sources.version}: no Linux release asset for ${system}");
+    or (throw "FoundationDB ${version}: no Linux release asset for ${system}");
   # Where the binary lives inside the unpacked macOS installer.
   darwinPath = {
     fdbserver = "server/usr/local/libexec/fdbserver";
     fdbcli = "clients/usr/local/bin/fdbcli";
   }.${binary};
 in
-stdenv.mkDerivation (finalAttrs: {
+stdenv.mkDerivation ({
   pname = binary;
-  inherit (sources) version;
+  inherit version;
 
   strictDeps = true;
 }
 // (if stdenv.hostPlatform.isDarwin then {
-  src = callPackage ./macos-pkg.nix { inherit sources; };
+  src = callPackage ./macos-pkg.nix { inherit sources release; };
 
   dontUnpack = true;
   dontFixup = true;
@@ -36,8 +53,8 @@ stdenv.mkDerivation (finalAttrs: {
   '';
 } else {
   src = fetchurl {
-    url = "https://github.com/apple/foundationdb/releases/download/${finalAttrs.version}/${binary}.${linux.arch}";
-    sha256 = linux.${binary};
+    url = "https://github.com/apple/foundationdb/releases/download/${version}/${binary}.${linux.arch}";
+    hash = release.hashOr linux.${binary};
   };
 
   nativeBuildInputs = [ autoPatchelfHook ];
@@ -56,7 +73,7 @@ stdenv.mkDerivation (finalAttrs: {
   '';
 })
 // {
-  meta = import ./meta.nix { inherit lib sources; } // {
+  meta = import ./meta.nix { inherit lib sources version; } // {
     description = {
       fdbserver = "FoundationDB server";
       fdbcli = "FoundationDB command line interface";

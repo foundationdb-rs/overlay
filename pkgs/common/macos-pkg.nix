@@ -4,19 +4,21 @@
 #
 # A .pkg is a xar archive whose sub-packages carry a gzipped cpio "Payload".
 # The Mach-O files are copied untouched so their code signature stays valid.
-{ lib, stdenvNoCC, fetchurl, xar, cpio, sources }:
+#
+# `release` is the resolved version and hash override (see ./release.nix).
+{ lib, stdenvNoCC, fetchurl, xar, cpio, sources, release }:
 
 let
   src = sources.darwin.${stdenvNoCC.hostPlatform.system}
-    or (throw "FoundationDB ${sources.version}: no macOS installer for ${stdenvNoCC.hostPlatform.system}");
+    or (throw "FoundationDB ${release.version}: no macOS installer for ${stdenvNoCC.hostPlatform.system}");
 in
 stdenvNoCC.mkDerivation {
   pname = "foundationdb-macos-pkg";
-  inherit (sources) version;
+  inherit (release) version;
 
   src = fetchurl {
-    url = "https://github.com/apple/foundationdb/releases/download/${sources.version}/FoundationDB-${sources.version}_${src.arch}.pkg";
-    sha256 = src.pkg;
+    url = "https://github.com/apple/foundationdb/releases/download/${release.version}/FoundationDB-${release.version}_${src.arch}.pkg";
+    hash = release.hashOr src.pkg;
   };
 
   strictDeps = true;
@@ -40,7 +42,7 @@ stdenvNoCC.mkDerivation {
 
   dontFixup = true;
 
-  meta = import ./meta.nix { inherit lib sources; } // {
+  meta = import ./meta.nix { inherit lib sources; inherit (release) version; } // {
     description = "Unpacked FoundationDB macOS installer";
     platforms = builtins.attrNames sources.darwin;
   };
