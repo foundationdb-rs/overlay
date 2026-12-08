@@ -72,7 +72,7 @@ replacements() { # file new
     case $path in
       headers.tarball) asset="fdb-headers-$new.tar.gz" ;;
       headers.types) asset= ;;
-      linux.*.libfdb | linux.*.fdbserver | linux.*.fdbcli | darwin.*.pkg)
+      linux.*.libfdb | linux.*.fdbserver | linux.*.fdbcli | linux.*.fdbmonitor | linux.*.fdbbackup | darwin.*.pkg)
         arch=$(jq -r --arg p "${path%.*}" 'getpath($p | split(".")).arch' <<<"$table")
         case ${path##*.} in
           libfdb) asset="libfdb_c.$arch.so" ;;

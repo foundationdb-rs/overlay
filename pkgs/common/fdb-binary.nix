@@ -1,4 +1,5 @@
-# fdbserver / fdbcli for a given FoundationDB release (see ../sources).
+# fdbserver / fdbcli / fdbmonitor / fdbbackup for a given FoundationDB release
+# (see ../sources).
 #
 # Linux: the standalone release binary, patched with autoPatchelf.
 # macOS: copied untouched from the official installer, so Apple's code
@@ -8,6 +9,11 @@
 #   pkg.override { version = "..."; hash = "sha256-..."; }
 # where `hash` is the SRI hash of the asset fetched on the current system
 # (the bare binary on Linux, the installer on macOS; see ./release.nix).
+#
+# fdbbackup is one program that picks its role from the name it is called
+# with. Like upstream's installers, the package ships the other roles as
+# symlinks: bin/{fdbrestore,fdbdr,dr_agent,backup_agent}, and
+# libexec/backup_agent, where the NixOS module of nixpkgs expects the agent.
 {
   lib,
   stdenv,
@@ -40,8 +46,19 @@ let
     {
       fdbserver = "server/usr/local/libexec/fdbserver";
       fdbcli = "clients/usr/local/bin/fdbcli";
+      fdbmonitor = "server/usr/local/libexec/fdbmonitor";
+      # bin/fdbbackup is a symlink to this file in the installer.
+      fdbbackup = "clients/usr/local/foundationdb/backup_agent/backup_agent";
     }
     .${binary};
+  # The other names of the fdbbackup binary.
+  installRoles = lib.optionalString (binary == "fdbbackup") ''
+    for role in fdbrestore fdbdr dr_agent backup_agent; do
+      ln -s fdbbackup $out/bin/$role
+    done
+    mkdir -p $out/libexec
+    ln -s ../bin/fdbbackup $out/libexec/backup_agent
+  '';
 in
 stdenv.mkDerivation (
   {
@@ -62,6 +79,7 @@ stdenv.mkDerivation (
           runHook preInstall
           mkdir -p $out/bin
           cp $src/${darwinPath} $out/bin/${binary}
+          ${installRoles}
           runHook postInstall
         '';
       }
@@ -87,6 +105,7 @@ stdenv.mkDerivation (
         installPhase = ''
           runHook preInstall
           install -Dm755 $src $out/bin/${binary}
+          ${installRoles}
           runHook postInstall
         '';
       }
@@ -97,6 +116,8 @@ stdenv.mkDerivation (
         {
           fdbserver = "FoundationDB server";
           fdbcli = "FoundationDB command line interface";
+          fdbmonitor = "FoundationDB process supervisor";
+          fdbbackup = "FoundationDB backup, restore and DR tools";
         }
         .${binary};
       mainProgram = binary;

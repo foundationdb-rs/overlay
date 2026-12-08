@@ -215,6 +215,63 @@
                 grep -q "world" $out
               '';
 
+          # The combined package, used the way the NixOS module of nixpkgs uses
+          # it: fdbmonitor supervises one fdbserver and one backup_agent, started
+          # from $out/bin and $out/libexec. A key written with fdbcli is backed up
+          # with fdbbackup (the agent does the work), cleared, and brought back
+          # with fdbrestore. Also checks the `lib` and `dev` outputs.
+          checkMonitor =
+            s: name:
+            let
+              pkg = pkgs."foundationdb${s}";
+            in
+            pkgs.runCommand name { __darwinAllowLocalNetworking = true; } ''
+              test -f ${pkg.lib}/lib/${libName}
+              grep -q "FDB_CLIENT_LIB_PATH=${pkg.lib}/lib" ${pkg.dev}/nix-support/setup-hook
+              ${lib.optionalString (hasHeaders pkg) "test -f ${pkg.dev}/include/foundationdb/fdb_c.h"}
+
+              export HOME=$TMPDIR
+              mkdir -p data logs backup
+              port=$((20000 + RANDOM % 20000))
+              echo "test:test@127.0.0.1:$port" > fdb.cluster
+              # machine-id: see checkCluster.
+              cat > foundationdb.conf <<EOF
+              [general]
+              cluster-file = $PWD/fdb.cluster
+              restart-delay = 1
+
+              [fdbserver]
+              command = ${pkg}/bin/fdbserver
+              public-address = 127.0.0.1:\$ID
+              listen-address = public
+              datadir = $PWD/data/\$ID
+              logdir = $PWD/logs
+              machine-id = $(printf '%016x' $port)
+
+              [fdbserver.$port]
+
+              [backup_agent]
+              command = ${pkg}/libexec/backup_agent
+              logdir = $PWD/logs
+
+              [backup_agent.1]
+              EOF
+              ${pkg}/bin/fdbmonitor --conffile $PWD/foundationdb.conf --lockfile $PWD/fdbmonitor.pid &
+              monitor=$!
+              trap 'kill $monitor; wait $monitor || true' EXIT
+              fdbcli() { ${pkg}/bin/fdbcli -C fdb.cluster --timeout 60 --exec "$1"; }
+              fdbcli 'configure new single memory'
+              fdbcli 'writemode on; set from-fdbcli hello'
+
+              ${pkg}/bin/fdbbackup start -C fdb.cluster -d "file://$PWD/backup" -w
+              fdbcli 'writemode on; clearrange "" \xff'
+              fdbcli 'get from-fdbcli' | grep -q "not found"
+              url=$(${pkg}/bin/fdbbackup list -b "file://$PWD/backup" | grep '^file://' | head -n 1)
+              ${pkg}/bin/fdbrestore start --dest-cluster-file fdb.cluster -r "$url" -w
+              fdbcli 'get from-fdbcli' | tee $out
+              grep -q "hello" $out
+            '';
+
           # Every package of the overlay available on this system declares
           # where it comes from, and every program can be run with
           # `lib.getExe` / `nix run`. Evaluation fails otherwise.
@@ -324,6 +381,7 @@
           s: checkLink pkgs."libfdb${s}"
         )
         // perSeries clusterSeries "check-cluster" checkCluster
+        // perSeries (seriesWith "foundationdb") "check-monitor" checkMonitor
         // {
           check-meta = checkMeta;
           # Every Nix file is formatted the way `nix fmt` formats it.
@@ -356,6 +414,10 @@
               fdbserver = pkgs."fdbserver${s}";
               fdbcli = pkgs."fdbcli${s}";
             }
+          )
+          # The NixOS module of nixpkgs with every combined package.
+          // perSeries (seriesWith "foundationdb") "module-vm-test" (
+            s: _: pkgs.callPackage ./tests/module.nix { foundationdb = pkgs."foundationdb${s}"; }
           )
         )
       );
