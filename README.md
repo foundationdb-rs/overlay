@@ -7,18 +7,18 @@ A Nix overlay to easily use FoundationDB binaries in your Nix projects.
 This overlay provides the following packages:
 
 *   `libfdb`: The FoundationDB C client library.
-    *   Versions: 7.1, 7.2, 7.3, 7.4
+    *   Versions: 7.1, 7.2, 7.3, 7.4, 8.0
 *   `fdbserver`: The FoundationDB server.
-    *   Versions: 7.1, 7.3, 7.4
+    *   Versions: 7.1, 7.3, 7.4, 8.0
 *   `fdbcli`: The FoundationDB command-line interface.
-    *   Versions: 7.1, 7.3, 7.4
+    *   Versions: 7.1, 7.3, 7.4, 8.0
 
 ## Supported platforms
 
-| Versions | x86_64-linux | aarch64-linux | aarch64-darwin (Apple Silicon) |
-|----------|:------------:|:-------------:|:------------------------------:|
-| 7.1, 7.2 | yes          |               |                                |
-| 7.3, 7.4 | yes          | yes           | yes                            |
+| Versions      | x86_64-linux | aarch64-linux | aarch64-darwin (Apple Silicon) |
+|---------------|:------------:|:-------------:|:------------------------------:|
+| 7.1, 7.2      | yes          |               |                                |
+| 7.3, 7.4, 8.0 | yes          | yes           | yes                            |
 
 Building a package on a platform it does not support fails at evaluation with an explicit
 error.
@@ -80,7 +80,7 @@ version, plus the hashes of its release assets per system. The overlay attribute
 
 To check that the overlay is working correctly, you can run the following command (the NixOS
 VM tests only run on x86_64-linux; every platform links a C program against `libfdb_c` and
-starts a single-process 7.4 cluster):
+starts single-process 7.4 and 8.0 clusters):
 
 ```bash
 nix flake check .
