@@ -18,17 +18,34 @@
         overlays = [ fdb-overlay.overlays.default ];
       };
 
-      libfdb7149 = pkgs.libfdb71.overrideAttrs (
-        finalAttrs: previousAttrs: {
-          version = "7.1.49";
-          sha256 = "7464326281f8d3d6bad2e4fe85f494e84cd54a842fbed237c1fcbe3f1387f9d1";
-        }
-      );
+      # Another release of a packaged series: override `version` and `hash`.
+      # `hash` is the SRI hash of the release asset for the current system,
+      # here the x86_64 Linux ones. Upstream publishes them next to each asset
+      # (`<asset>.sha256`, in hex):
+      #   nix hash convert --hash-algo sha256 --to sri <hex>
+      # or let Nix download and hash the asset:
+      #   nix store prefetch-file https://github.com/apple/foundationdb/releases/download/7.1.49/fdbserver.x86_64
+      libfdb7149 = pkgs.libfdb71.override {
+        version = "7.1.49";
+        hash = "sha256-dGQyYoH409a60uT+hfSU6EzVSoQvvtI3wfy+PxOH+dE=";
+      };
+      fdbserver7149 = pkgs.fdbserver71.override {
+        version = "7.1.49";
+        hash = "sha256-IeD0pZlwciOsR4FBdeV2WmCOq3KDY36VmLgYHjyEQmE=";
+      };
+      fdbcli7149 = pkgs.fdbcli71.override {
+        version = "7.1.49";
+        hash = "sha256-ns0wYD6jJ+FzXXnCseVHTLcfkY1ZqvtODUnQ9VzFvMI=";
+      };
     in
     {
       devShells."${system}".default = pkgs.mkShell {
-        nativeBuildInputs = [ libfdb7149 ];
-        FDB_LIB_PATH = "${libfdb7149}/lib";
+        # libfdb sets FDB_CLIENT_LIB_PATH through its setup hook.
+        packages = [
+          libfdb7149
+          fdbserver7149
+          fdbcli7149
+        ];
       };
     };
 }

@@ -11,13 +11,39 @@
 # On macOS the dylib's install name is rewritten from @rpath/libfdb_c.dylib to
 # its absolute store path, so binaries linked against it run without any
 # DYLD_LIBRARY_PATH (which SIP strips from child processes anyway).
-{ lib, stdenv, fetchurl, callPackage, autoPatchelfHook, xz, zlib, darwin, sources }:
+#
+# Another release of the series:
+#   pkg.override { version = "..."; hash = "sha256-..."; }
+# where `hash` is the SRI hash of the asset fetched on the current system
+# (libfdb_c.<arch>.so on Linux, the installer on macOS; see ./release.nix).
+# On Linux the headers are separate assets whose hashes are only known for
+# the packaged version: an overridden version has no headers unless `headers`
+# is given too, as `{ tarball = "sha256-..."; types = "sha256-..."; }` (see
+# ./fdb-headers.nix).
+{ lib
+, stdenv
+, fetchurl
+, callPackage
+, autoPatchelfHook
+, xz
+, zlib
+, darwin
+, sources
+, version ? sources.version
+, hash ? null
+, headers ? null
+}:
 
 let
   system = stdenv.hostPlatform.system;
+  release = import ./release.nix { inherit sources version hash system; };
+  headerHashes =
+    if headers != null then headers
+    else if version == sources.version then sources.headers or null
+    else null;
   # Evaluated lazily: only a Linux build on a system missing from the table throws.
   linux = sources.linux.${system}
-    or (throw "FoundationDB ${sources.version}: no Linux release asset for ${system}");
+    or (throw "FoundationDB ${version}: no Linux release asset for ${system}");
 
   # Consumers that put libfdb in their build inputs (foundationdb-sys reads
   # this variable) find the library without spelling out a store path.
@@ -28,12 +54,12 @@ let
 in
 stdenv.mkDerivation (finalAttrs: {
   pname = "libfdb_c";
-  inherit (sources) version;
+  inherit version;
 
   strictDeps = true;
 }
 // (if stdenv.hostPlatform.isDarwin then {
-  src = callPackage ./macos-pkg.nix { inherit sources; };
+  src = callPackage ./macos-pkg.nix { inherit sources release; };
 
   nativeBuildInputs = lib.optionals stdenv.hostPlatform.isAarch64 [ darwin.autoSignDarwinBinariesHook ];
 
@@ -53,20 +79,22 @@ stdenv.mkDerivation (finalAttrs: {
     runHook postInstall
   '';
 } else {
-  # Kept as an attribute so `overrideAttrs { version; sha256; }` keeps working.
-  sha256 = linux.libfdb;
+  # `version` and `sha256` stay derivation attributes read through
+  # `finalAttrs`, so the historical `overrideAttrs { version; sha256; }`
+  # keeps working. Prefer `override { version; hash; }`, which also works
+  # for fdbserver and fdbcli, and on macOS.
+  sha256 = release.hashOr linux.libfdb;
 
   src = fetchurl {
     url = "https://github.com/apple/foundationdb/releases/download/${finalAttrs.version}/libfdb_c.${linux.arch}.so";
-    sha256 = "${finalAttrs.sha256}";
+    sha256 = finalAttrs.sha256;
   };
 
   # Directory of C headers copied to $out/include/foundationdb, or null.
-  # Only the packaged version has known hashes: overriding `version` drops the
-  # headers unless `fdbHeaders` is overridden too.
+  # Null when no hashes are known for the version (see `headers` above).
   fdbHeaders =
-    if sources ? headers && finalAttrs.version == sources.version
-    then callPackage ./fdb-headers.nix { inherit sources; }
+    if headerHashes != null && finalAttrs.version == version
+    then callPackage ./fdb-headers.nix { inherit version; headers = headerHashes; }
     else null;
 
   nativeBuildInputs = [ autoPatchelfHook ];
@@ -94,7 +122,7 @@ stdenv.mkDerivation (finalAttrs: {
   '';
 })
 // {
-  meta = import ./meta.nix { inherit lib sources; } // {
+  meta = import ./meta.nix { inherit lib sources version; } // {
     description = "FoundationDB C client library";
   };
 })

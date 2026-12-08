@@ -152,11 +152,44 @@
             in
             pkgs.writeText "check-meta" (lib.concatLines (map checkOne available));
 
-          # Override check needs specific logic
-          libfdb7149_override = pkgs.libfdb71.overrideAttrs (finalAttrs: previousAttrs: {
+          # Another release of a series: `override { version; hash; }` works
+          # the same way on the three kinds of packages. `hash` is per system,
+          # so these checks are pinned to x86_64-linux.
+          libfdb7149 = pkgs.libfdb71.override {
+            version = "7.1.49";
+            hash = "sha256-dGQyYoH409a60uT+hfSU6EzVSoQvvtI3wfy+PxOH+dE=";
+          };
+          fdbserver7149 = pkgs.fdbserver71.override {
+            version = "7.1.49";
+            hash = "sha256-IeD0pZlwciOsR4FBdeV2WmCOq3KDY36VmLgYHjyEQmE=";
+          };
+          fdbcli7149 = pkgs.fdbcli71.override {
+            version = "7.1.49";
+            hash = "sha256-ns0wYD6jJ+FzXXnCseVHTLcfkY1ZqvtODUnQ9VzFvMI=";
+          };
+          # The historical way, libfdb only: still supported.
+          libfdb7149Legacy = pkgs.libfdb71.overrideAttrs (finalAttrs: previousAttrs: {
             version = "7.1.49";
             sha256 = "7464326281f8d3d6bad2e4fe85f494e84cd54a842fbed237c1fcbe3f1387f9d1";
           });
+          # Overridden headers: 7.4.6 hashes given by hand, as a user would for
+          # a release that is not packaged.
+          libfdb74Headers = pkgs.libfdb74.override {
+            headers = { inherit ((import ./pkgs/sources/fdb_74.nix).headers) tarball types; };
+          };
+
+          # The overridden binary must be the requested release, and overriding
+          # `version` without `hash` must fail at evaluation (not with a hash
+          # mismatch after a download).
+          checkBinaryVersion = pkg: name:
+            assert lib.assertMsg (pkg.version == "7.1.49") "${name}: version not overridden";
+            assert lib.assertMsg
+              (!(builtins.tryEval (pkgs.${pkg.pname + "71"}.override { version = "7.1.49"; }).drvPath).success)
+              "${name}: overriding version without hash must fail";
+            pkgs.runCommand name { } ''
+              ${lib.getExe pkg} --version | tee $out
+              grep -q "7\.1\.49" $out
+            '';
         in
         # One set of checks per series packaged for this system (7.1 and 7.2
         # only exist on x86_64-linux, and 7.2 has no server).
@@ -167,7 +200,11 @@
         // lib.optionalAttrs isX86Linux (
           {
             check-simple = checkLib pkgs.libfdb "check-simple"; # Checks default (libfdb71)
-            check-override = checkLib libfdb7149_override "check-override"; # Checks the overridden 7.1.49
+            check-override = checkLib libfdb7149 "check-override"; # Checks the overridden 7.1.49
+            check-override-legacy = checkLib libfdb7149Legacy "check-override-legacy";
+            check-override-headers = checkLink libfdb74Headers "check-override-headers";
+            check-override-fdbserver = checkBinaryVersion fdbserver7149 "check-override-fdbserver";
+            check-override-fdbcli = checkBinaryVersion fdbcli7149 "check-override-fdbcli";
           }
           # NixOS VM tests (they need a Linux host with KVM): a two-node
           # cluster for every series.

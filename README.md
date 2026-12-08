@@ -45,9 +45,48 @@ setup hook exports `FDB_CLIENT_LIB_PATH=$out/lib`, which
 
 Existing setups that point at `${libfdb74}/include` keep working through the symlink.
 
-Overriding `version` and `sha256` (see the [override example](./examples/override/flake.nix))
-yields a package without headers, since their hashes are only known for the packaged version.
-Override `fdbHeaders` with a directory of headers to add them back.
+## Using another release of a series
+
+Every package takes `version` and `hash` arguments, so a release that is not the packaged one
+is an `override` away (see the [override example](./examples/override/flake.nix)):
+
+```nix
+fdbserver7149 = pkgs.fdbserver71.override {
+  version = "7.1.49";
+  hash = "sha256-IeD0pZlwciOsR4FBdeV2WmCOq3KDY36VmLgYHjyEQmE=";
+};
+```
+
+`hash` is the SRI hash of the release asset fetched on your system, so it differs per package
+and per platform:
+
+| Platform | Asset |
+|----------|-------|
+| Linux | `libfdb_c.<arch>.so`, `fdbserver.<arch>`, `fdbcli.<arch>` (`<arch>` is `x86_64` or `aarch64`) |
+| macOS | `FoundationDB-<version>_arm64.pkg`, the same hash for the three packages |
+
+Upstream publishes a `<asset>.sha256` file (hex) next to each Linux asset;
+`nix hash convert --hash-algo sha256 --to sri <hex>` turns it into an SRI hash, and
+`nix store prefetch-file <url>` computes it for any asset. Overriding `version` without `hash`
+fails at evaluation.
+
+On Linux the C headers are separate assets, so an overridden `libfdb` has no
+`$out/include/foundationdb/` unless their hashes are given too (on macOS they come with the
+installer):
+
+```nix
+pkgs.libfdb74.override {
+  version = "7.4.5";
+  hash = "sha256-...";    # libfdb_c.x86_64.so
+  headers = {
+    tarball = "sha256-..."; # fdb-headers-7.4.5.tar.gz
+    types = "sha256-...";   # bindings/c/foundationdb/fdb_c_types.h at tag 7.4.5
+  };
+}
+```
+
+The older `libfdb71.overrideAttrs { version = ...; sha256 = ...; }` form still works for
+`libfdb` on Linux, but nixpkgs warns about it; prefer `override`.
 
 ## How to Use
 
