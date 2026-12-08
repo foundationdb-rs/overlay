@@ -12,7 +12,9 @@
 
 let
   system = stdenv.hostPlatform.system;
-  linux = sources.linux.${system} or null;
+  # Evaluated lazily: only a Linux build on a system missing from the table throws.
+  linux = sources.linux.${system}
+    or (throw "FoundationDB ${sources.version}: no Linux release asset for ${system}");
 in
 stdenv.mkDerivation (finalAttrs: {
   pname = "libfdb_c";
@@ -39,10 +41,10 @@ stdenv.mkDerivation (finalAttrs: {
   '';
 } else {
   # Kept as an attribute so `overrideAttrs { version; sha256; }` keeps working.
-  sha256 = if linux == null then lib.fakeSha256 else linux.libfdb;
+  sha256 = linux.libfdb;
 
   src = fetchurl {
-    url = "https://github.com/apple/foundationdb/releases/download/${finalAttrs.version}/libfdb_c.${if linux == null then "x86_64" else linux.arch}.so";
+    url = "https://github.com/apple/foundationdb/releases/download/${finalAttrs.version}/libfdb_c.${linux.arch}.so";
     sha256 = "${finalAttrs.sha256}";
   };
 

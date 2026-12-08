@@ -20,6 +20,9 @@ This overlay provides the following packages:
 | 7.1, 7.2 | yes          |               |                                |
 | 7.3, 7.4 | yes          | yes           | yes                            |
 
+Building a package on a platform it does not support fails at evaluation with an explicit
+error.
+
 On Linux, packages wrap the standalone binaries from the GitHub release. On macOS they are
 extracted from Apple's official installer (`FoundationDB-<version>_arm64.pkg`), so `fdbserver`
 runs natively, no container needed. `fdbserver` and `fdbcli` are copied untouched (Apple's code
@@ -65,6 +68,13 @@ To use this overlay, add it to your `flake.nix` inputs:
 This example creates a development shell with the `libfdb` and `fdbcli` packages.
 
 For more advanced usage, such as using specific versions or overriding packages, please refer to the [examples](./examples/) directory.
+
+## Adding or bumping a version
+
+Each series is one table in [`pkgs/sources`](./pkgs/sources) (`fdb_74.nix` for 7.4): the
+version, plus the hashes of its release assets per system. The overlay attributes
+(`libfdb74`, `fdbserver74`, `fdbcli74`) are generated from these files by
+[`pkgs/default.nix`](./pkgs/default.nix), so a bump or a new series only touches `pkgs/sources`.
 
 ## Testing
 

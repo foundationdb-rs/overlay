@@ -7,7 +7,9 @@
 
 let
   system = stdenv.hostPlatform.system;
-  linux = sources.linux.${system} or null;
+  # Evaluated lazily: only a Linux build on a system missing from the table throws.
+  linux = sources.linux.${system}
+    or (throw "FoundationDB ${sources.version}: no Linux release asset for ${system}");
   # Where the binary lives inside the unpacked macOS installer.
   darwinPath = {
     fdbserver = "server/usr/local/libexec/fdbserver";
@@ -32,8 +34,8 @@ stdenv.mkDerivation (finalAttrs: {
   '';
 } else {
   src = fetchurl {
-    url = "https://github.com/apple/foundationdb/releases/download/${finalAttrs.version}/${binary}.${if linux == null then "x86_64" else linux.arch}";
-    sha256 = if linux == null then lib.fakeSha256 else linux.${binary};
+    url = "https://github.com/apple/foundationdb/releases/download/${finalAttrs.version}/${binary}.${linux.arch}";
+    sha256 = linux.${binary};
   };
 
   nativeBuildInputs = [ autoPatchelfHook xz zlib ];
