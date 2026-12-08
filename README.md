@@ -204,5 +204,11 @@ The checks are generated for every series packaged for the current system:
 - `check-format` checks that every Nix file is formatted; `nix fmt` formats them.
 - `cluster-vm-test-XY` (x86_64-linux only, needs KVM) boots two NixOS VMs forming one cluster.
 
+CI runs these checks on the three supported systems for every pull request and push to `main`,
+and once a week, so that a release asset removed upstream is noticed without waiting for a
+pull request. It can also be started by hand from the Actions tab. A second job enters the shell
+of each example as a flake of its own, with this checkout as `fdb-overlay` and the current
+`nixos-unstable` (the examples have no lock file), which is what a new user gets.
+
 A client only talks to a server of its own series; reaching another series needs the
 multi-version client, which the overlay does not package yet.

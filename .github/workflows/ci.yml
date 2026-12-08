@@ -4,6 +4,17 @@ on:
     branches:
     - main
   pull_request:
+  # Weekly, so that a release asset removed upstream or a break in
+  # nixos-unstable is noticed without waiting for the next pull request.
+  # Dependabot opens its updates on Mondays: this runs mid-week.
+  schedule:
+    - cron: "17 4 * * 4"
+  workflow_dispatch:
+# One run per branch or pull request: a new push to a pull request cancels the
+# run of the previous one. Runs on main and scheduled runs are never cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   checks:
     name: "nix flake check (${{ matrix.os }})"
@@ -20,3 +31,36 @@ jobs:
       - uses: cachix/install-nix-action@v31
       - name: Run Flake Checks
         run: nix -vL flake check --print-build-logs
+
+  # `nix flake check` above already builds the shells of ./examples, with the
+  # nixpkgs pinned in flake.lock. This job uses the examples the way a user
+  # does, as flakes of their own: their inputs and `follows` are resolved, and
+  # as they have no lock file, against the current nixos-unstable. Only their
+  # `fdb-overlay` input is replaced, by this checkout.
+  examples:
+    name: "examples (${{ matrix.os }})"
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-latest     # x86_64-linux
+          - ubuntu-24.04-arm  # aarch64-linux
+          - macos-latest      # aarch64-darwin
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: cachix/install-nix-action@v31
+      - name: Enter the shell of examples/rust
+        run: |
+          nix develop ./examples/rust \
+            --override-input fdb-overlay "path:$PWD" --no-write-lock-file \
+            --print-build-logs \
+            --command sh -euxc 'cargo --version; fdbserver --version; fdbcli --version; test -e "$FDB_CLIENT_LIB_PATH"'
+      - name: Enter the shell of examples/override
+        # Its hashes are the x86_64-linux ones.
+        if: runner.os == 'Linux' && runner.arch == 'X64'
+        run: |
+          nix develop ./examples/override \
+            --override-input fdb-overlay "path:$PWD" --no-write-lock-file \
+            --print-build-logs \
+            --command sh -euxc 'fdbserver --version | grep -F 7.1.49; fdbcli --version | grep -F 7.1.49; test -e "$FDB_CLIENT_LIB_PATH"'
