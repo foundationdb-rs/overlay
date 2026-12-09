@@ -102,7 +102,16 @@
           # series ("71", "74", ...) they belong to. Every check below is
           # generated from these lists.
           available = builtins.attrNames (availableFor pkgs);
-          seriesWith = prefix: map (lib.removePrefix prefix) (lib.filter (lib.hasPrefix prefix) available);
+          # Only names made of a prefix and digits: libfdbMultiVersion is not a series.
+          seriesWith =
+            prefix:
+            lib.concatMap (
+              n:
+              let
+                m = builtins.match "${prefix}([0-9]+)" n;
+              in
+              lib.optionals (m != null) m
+            ) available;
           libSeries = seriesWith "libfdb";
           # Series that can run a cluster here: fdbserver and fdbcli both packaged.
           clusterSeries = lib.filter (s: lib.elem "fdbcli${s}" available) (seriesWith "fdbserver");
@@ -180,10 +189,68 @@
           # where the NixOS VM tests below are not available.
           checkCluster =
             s: name:
-            let
-              fdbserver = pkgs."fdbserver${s}";
-              fdbcli = pkgs."fdbcli${s}";
+            runClient {
+              inherit name;
+              server = s;
               libfdb = pkgs."libfdb${s}";
+            };
+
+          # The multi-version client: a C client linked against libfdb_c of the
+          # primary series, which loads the other clients from `directory` (a
+          # libfdbMultiVersion), must commit to a cluster of another series. It
+          # cannot without them: a client only speaks the protocol of its own
+          # series. `api` is the API version the client selects: every library
+          # of the directory must support it.
+          multiVersionPrimary = "74";
+          checkMultiVersion =
+            {
+              server,
+              directory,
+              api ? oldestApiVersion directory.clients,
+            }:
+            name:
+            runClient {
+              inherit name server api;
+              libfdb = pkgs."libfdb${multiVersionPrimary}";
+              preRun = ''
+                dir=${directory}/${directory.directory}
+                ${lib.concatMapStrings (c: ''
+                  lib=$dir/libfdb_c_${c.version}${pkgs.stdenv.hostPlatform.extensions.sharedLibrary}
+                  # Real copies: FoundationDB would load only one of several
+                  # links to files that are all named libfdb_c.so.
+                  if [ ! -f "$lib" ] || [ -L "$lib" ]; then
+                    echo "Error: $lib is missing or is a symlink"
+                    exit 1
+                  fi
+                '') directory.clients}
+                if [ "$(ls $dir | wc -l)" -ne ${toString (builtins.length directory.clients)} ]; then
+                  echo "Error: unexpected files in $dir"
+                  ls -l $dir
+                  exit 1
+                fi
+              '';
+              # For the client only: fdbcli reads this variable too, and
+              # selects an API version the older libraries do not support.
+              clientEnv = "FDB_NETWORK_OPTION_EXTERNAL_CLIENT_DIRECTORY=$dir";
+            };
+          oldestApiVersion = clients: lib.head (lib.sort lib.versionOlder (map apiVersion clients));
+
+          # The body of the two checks above: a cluster of series `server`, and
+          # tests/client.c linked against `libfdb`, selecting API version `api`.
+          # `preRun` runs just before the client, which is started with the
+          # environment variables of `clientEnv`.
+          runClient =
+            {
+              name,
+              server,
+              libfdb,
+              api ? apiVersion libfdb,
+              preRun ? "",
+              clientEnv ? "",
+            }:
+            let
+              fdbserver = pkgs."fdbserver${server}";
+              fdbcli = pkgs."fdbcli${server}";
               headers = if hasHeaders libfdb then libfdb else pkgs.libfdb73;
             in
             pkgs.runCommandCC name
@@ -193,7 +260,7 @@
               }
               ''
                 export HOME=$TMPDIR
-                $CC -Wall -Werror -DFDB_API_VERSION=${apiVersion libfdb} \
+                $CC -Wall -Werror -DFDB_API_VERSION=${api} \
                   -I${headers}/include ${./tests/client.c} -lfdb_c -lpthread -o client
 
                 mkdir -p data logs
@@ -211,7 +278,8 @@
                 fdbcli() { ${fdbcli}/bin/fdbcli -C fdb.cluster --timeout 60 --exec "$1"; }
                 fdbcli 'configure new single memory'
                 fdbcli 'writemode on; set from-fdbcli hello'
-                ./client fdb.cluster
+                ${preRun}
+                ${clientEnv} ./client fdb.cluster
                 fdbcli 'get from-libfdb' | tee $out
                 grep -q "world" $out
               '';
@@ -382,6 +450,15 @@
           s: checkLink pkgs."libfdb${s}"
         )
         // perSeries clusterSeries "check-cluster" checkCluster
+        # The multi-version client, against every other series that can run a
+        # cluster here, with the default directory (every series)...
+        // perSeries (lib.remove multiVersionPrimary clusterSeries) "check-multi-version" (
+          s:
+          checkMultiVersion {
+            server = s;
+            directory = pkgs.libfdbMultiVersion;
+          }
+        )
         // perSeries (seriesWith "foundationdb") "check-monitor" checkMonitor
         // {
           check-meta = checkMeta;
@@ -395,6 +472,16 @@
           check-devshell = self.devShells.${system}.default;
           # The examples: their shells must build, and the Rust one must link.
           check-example-rust = checkExampleRust;
+          # ... and with a chosen list of clients, which allows a newer API version.
+          check-multi-version-override = checkMultiVersion {
+            server = "73";
+            directory = pkgs.libfdbMultiVersion.override {
+              clients = [
+                pkgs.libfdb73
+                pkgs."libfdb${multiVersionPrimary}"
+              ];
+            };
+          } "check-multi-version-override";
         }
         // lib.optionalAttrs isX86Linux (
           {

@@ -98,10 +98,12 @@ program of the series plus the client library in one package, see
 7.2 is the client library only. There is no unsuffixed `fdbserver` or `fdbcli`. The only
 unsuffixed attribute is `libfdb`, a [frozen legacy alias](#the-unsuffixed-libfdb) of `libfdb71`:
 prefer the suffixed names, and pick the same series for the three components (a
-client only talks to a server of its own series). Another release of a series is an
+client only talks to a server of its own series, unless it is a
+[multi-version client](#multi-version-client)). `libfdbMultiVersion` is the directory of
+client libraries that one needs. Another release of a series is an
 [`override`](#using-another-release-of-a-series) away.
 
-The same packages are flake outputs under the same names (`packages.<system>.libfdb74`, ...),
+The same packages are flake outputs under the same names (`packages.<system>.libfdb74`, `packages.<system>.libfdbMultiVersion`, ...),
 restricted to the ones your system has; `nix flake show github:foundationdb-rs/overlay` lists
 them. The flake also exposes `devShells.<system>.default` (`libfdb74`, `fdbserver74` and
 `fdbcli74`) and a `formatter` (`nix fmt`).
@@ -137,6 +139,70 @@ setup hook exports `FDB_CLIENT_LIB_PATH=$out/lib`, which
 `libfdb` versions in the same environment, the last one sets the variable.
 
 Existing setups that point at `${libfdb74}/include` keep working through the symlink.
+
+## Multi-version client
+
+A client library only speaks the protocol of its own series, so an application linked against
+`libfdb74` cannot reach a 7.3 cluster, and stops working the moment a cluster is upgraded
+under it. FoundationDB's answer is the
+[multi-version client](https://apple.github.io/foundationdb/api-general.html#multi-version-client):
+the application links one library, the primary client, and loads the libraries of the other
+versions at run time, picking the one that matches the cluster.
+
+`libfdbMultiVersion` is the directory to load them from. It holds one library per series
+packaged for your system:
+
+```
+$out/lib/foundationdb/multiversion/libfdb_c_<version>.so    # .dylib on macOS
+```
+
+with `<version>` the packaged release of each series (`libfdb_c_7.4.11.so`, ...).
+
+Link the newest series you need as usual, and give the directory to the
+`external_client_directory` network option, in code or through its environment variable:
+
+```nix
+devShells.${system}.default = pkgs.mkShell {
+  packages = [ pkgs.libfdb74 ]; # the primary client
+
+  FDB_NETWORK_OPTION_EXTERNAL_CLIENT_DIRECTORY =
+    "${pkgs.libfdbMultiVersion}/${pkgs.libfdbMultiVersion.directory}";
+};
+```
+
+To choose the versions, override `clients` with any `libfdb` packages, including
+[overridden releases](#using-another-release-of-a-series):
+
+```nix
+pkgs.libfdbMultiVersion.override {
+  clients = [
+    pkgs.libfdb73
+    pkgs.libfdb74
+  ];
+}
+```
+
+Three things to know, all checked by CI with a 7.4 primary against 7.1, 7.3 and 8.0 clusters:
+
+- **Select an API version every library of the directory supports**, that is the one of its
+  oldest library: 710 with the default directory on x86_64-linux, 730 with the two clients
+  above. Each loaded library is asked for the API version of the application, and from API 730
+  on a library that refuses makes `fdb_setup_network` fail (error 2204 or 2203). So keep
+  only the series you run in `clients`: it is what lets you use a recent API version.
+- **Set the environment variable for your application only.** Every FoundationDB program reads
+  it: `fdbcli` started with the default directory in its environment fails with error 2204.
+- **Expect one retryable error.** The first transaction sent to a cluster served by an external
+  client fails once with `cluster_version_changed` (1039); a normal retry loop absorbs it.
+
+The files are copies of the libraries, not symlinks, and must stay so if you build such a
+directory yourself: FoundationDB resolves symlinks and then tells the libraries apart by file
+name, so links to several `libfdb_c.so` load only one of them, silently.
+
+With [foundationdb-rs](https://github.com/foundationdb-rs/foundationdb-rs), the API version
+selected by default is the one of the cargo feature (740 for `fdb-7_4`). Lower it with
+`FdbApiBuilder::default().set_runtime_version(710)` before booting, or build with the feature
+of your oldest cluster. `Database::run` retries the 1039 error. See its
+[`multi_version` example](https://github.com/foundationdb-rs/foundationdb-rs/blob/main/foundationdb/examples/multi_version.rs).
 
 ## The combined package and NixOS
 
@@ -303,6 +369,10 @@ The checks are generated for every series packaged for the current system:
 - `check-cluster-XY` starts a single-process cluster with `fdbserverXY`, writes a key with
   `fdbcliXY`, and reads it back from a C client linked against `libfdbXY`
   ([`tests/client.c`](./tests/client.c)). It runs in the build sandbox, so it also runs on macOS.
+- `check-multi-version-XY` checks the [multi-version client](#multi-version-client): the same
+  C client, linked against `libfdb74` and loading `libfdbMultiVersion`, commits to a cluster of
+  another series (7.1, 7.3 and 8.0 where they exist). `check-multi-version-override` does it
+  with a directory of two chosen clients and API version 730.
 - `check-monitor-XY` runs `foundationdbXY` the way the NixOS module does: `fdbmonitor`
   supervises one `fdbserver` and one `backup_agent`, then a key is backed up with `fdbbackup`,
   cleared and restored with `fdbrestore`. It also runs on macOS.
@@ -321,6 +391,3 @@ and once a week, so that a release asset removed upstream is noticed without wai
 pull request. It can also be started by hand from the Actions tab. A second job enters the shell
 of each example as a flake of its own, with this checkout as `fdb-overlay` and the current
 `nixos-unstable` (the examples have no lock file), which is what a new user gets.
-
-A client only talks to a server of its own series; reaching another series needs the
-multi-version client, which the overlay does not package yet.

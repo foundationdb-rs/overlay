@@ -10,6 +10,9 @@
 #   foundationdbXY  all of the above in one package, when the series ships
 #                   them all (see ./common/foundationdb.nix)
 #
+# Plus `libfdbMultiVersion`, a directory with the libfdb of every series for
+# the multi-version client (see ./common/libfdb-multi-version.nix).
+#
 # Adding a series (or bumping one) only means touching a file in ./sources.
 #
 # `lib` must come from the previous package set (`prev.lib`): the attribute
@@ -61,5 +64,12 @@ let
         fdbbackup = binaries."fdbbackup${s}";
       };
     };
+
+  packages = lib.foldl' (acc: s: acc // packagesFor s) { } series;
 in
-lib.foldl' (acc: s: acc // packagesFor s) { } series
+packages
+// {
+  libfdbMultiVersion = callPackage ./common/libfdb-multi-version.nix {
+    allClients = map (s: packages."libfdb${s}") series;
+  };
+}
